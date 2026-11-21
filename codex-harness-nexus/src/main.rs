@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
-use std::io::{self, BufReader};
+use std::io::BufReader;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::ExitCode;
 use std::sync::mpsc::{self, Sender};
@@ -13,7 +13,7 @@ use std::thread;
 
 use codex_harness_process::*;
 use flow::FlowId;
-use harness::{Observed, SessionId, State, Tokens, Transitionable};
+use harness::{Observed, State, Tokens, Transitionable};
 use process::{Answer, Arrival, Ended, Gave, Given, Identity, Living, Moment, Ownable, Owner, ProcessManager, Roots, Trace, Traced, Tracing, Unobserved, Unremembered};
 use transport::{Framed, Named, Place, Placed};
 
@@ -34,7 +34,7 @@ type Queue = Sender<Arrived>;
 
 /// What the memory holds, archived whole as its file: each session observed,
 /// each Watch, and the configuration its Keeps have come to.
-#[derive(Default, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 struct Records {
     observed_vector: Vec<Observed>,
     watch_vector: Vec<Watch>,
@@ -43,98 +43,6 @@ struct Records {
     hook_name_vector: Vec<HookName>,
 }
 
-/// The Watch archived by the 0.1.0 predecessor, before ReadFrom was introduced.
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-struct WatchVersionZeroOne {
-    flow_id: FlowId,
-    session: SessionId,
-    rollout: Rollout,
-    offset: Offset,
-}
-
-/// The other 0.1.0 record fields retain their archived shapes. In particular
-/// Observed stores State and background work, not the versioned Event enum.
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-struct RecordsVersionZeroOne {
-    observed_vector: Vec<Observed>,
-    watch_vector: Vec<WatchVersionZeroOne>,
-    row_count_option: Option<RowCount>,
-    thread_database_option: Option<ThreadDatabase>,
-    hook_name_vector: Vec<HookName>,
-}
-
-impl From<RecordsVersionZeroOne> for Records {
-    fn from(previous: RecordsVersionZeroOne) -> Self {
-        Self {
-            observed_vector: previous.observed_vector,
-            watch_vector: previous.watch_vector.into_iter().map(|watch| Watch {
-                flow_id: watch.flow_id,
-                session_id: watch.session,
-                rollout: watch.rollout,
-                read_from: ReadFrom::Offset(watch.offset),
-            }).collect(),
-            row_count_option: previous.row_count_option,
-            thread_database_option: previous.thread_database_option,
-            hook_name_vector: previous.hook_name_vector,
-        }
-    }
-}
-
-trait MigratesSessionIdentities {
-    fn rekey_sessions(&mut self) -> bool;
-}
-
-impl MigratesSessionIdentities for Records {
-    fn rekey_sessions(&mut self) -> bool {
-        let mut identities = BTreeMap::new();
-        let mut changed = false;
-        for watch in &mut self.watch_vector {
-            let full = watch.session_id.identify();
-            if watch.flow_id != full {
-                let short = std::mem::replace(&mut watch.flow_id, full.clone());
-                identities.entry(short).and_modify(|known: &mut Option<FlowId>| {
-                    if known.as_ref() != Some(&full) {
-                        *known = None;
-                    }
-                }).or_insert(Some(full));
-                changed = true;
-            }
-        }
-        self.observed_vector.retain_mut(|observed| {
-            let is_short = observed.flow_id.0.len() == 6
-                && observed.flow_id.0.bytes().all(|byte| byte.is_ascii_hexdigit());
-            if !is_short {
-                return true;
-            }
-            changed = true;
-            if let Some(Some(full)) = identities.get(&observed.flow_id) {
-                observed.flow_id = full.clone();
-                true
-            } else {
-                false
-            }
-        });
-        changed
-    }
-}
-
-trait ReadsMemoryArchive: Framed {
-    fn read_memory(path: &std::path::Path) -> io::Result<Option<Self>> {
-        let file = match File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        Self::read_from(&mut BufReader::new(file))?.map_or_else(
-            || Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the Memory archive has no record")),
-            |records| Ok(Some(records)),
-        )
-    }
-}
-
-impl ReadsMemoryArchive for Records {}
-impl ReadsMemoryArchive for RecordsVersionZeroOne {}
-
 /// The memory process: one change at a time, each kept before it is answered.
 struct MemoryProcess {
     records: Records,
@@ -142,36 +50,21 @@ struct MemoryProcess {
 }
 
 impl MemoryProcess {
-    fn open(place: &Place) -> io::Result<Self> {
-        const OFFSET_RECORD_VERSION: &str = "0.1.0";
+    fn open(place: &Place) -> MemoryProcess {
         let file = place.path::<CodexHarness>(Placed::Memory(VERSION));
-        let (records, migrated_version) = match Records::read_memory(&file)? {
-            Some(records) => (records, false),
-            None => {
-                let predecessor = place.path::<CodexHarness>(Placed::Memory(OFFSET_RECORD_VERSION));
-                match RecordsVersionZeroOne::read_memory(&predecessor)? {
-                    Some(records) => (Records::from(records), true),
-                    None => (Records::default(), false),
-                }
-            }
-        };
-        let mut memory = Self { records, file };
-        let migrated_identities = memory.records.rekey_sessions();
-        if migrated_version || migrated_identities {
-            memory.write_memory()?;
-        }
-        Ok(memory)
-    }
-
-    fn write_memory(&self) -> io::Result<()> {
-        let temporary = self.file.with_extension("next");
-        let mut file = File::create(&temporary)?;
-        self.records.write_to(&mut file)?;
-        std::fs::rename(&temporary, &self.file)
+        let records = File::open(&file)
+            .ok()
+            .and_then(|file| Records::read_from(&mut BufReader::new(file)).ok().flatten())
+            .unwrap_or(Records { observed_vector: Vec::new(), watch_vector: Vec::new(), row_count_option: None, thread_database_option: None, hook_name_vector: Vec::new() });
+        MemoryProcess { records, file }
     }
 
     fn keep(&self) -> Answer {
-        match self.write_memory() {
+        let temporary = self.file.with_extension("next");
+        let written = File::create(&temporary)
+            .and_then(|mut file| self.records.write_to(&mut file))
+            .and_then(|()| std::fs::rename(&temporary, &self.file));
+        match written {
             Ok(()) => Answer::Succeeded,
             Err(_) => Answer::Failed,
         }
@@ -595,18 +488,18 @@ fn main() -> ExitCode {
     let (queue, arrivals) = mpsc::channel();
     let roots = Arc::new(Roots::default());
     let started = place.prepare().and_then(|()| {
-        let memory = MemoryProcess::open(&place)?;
         let archive = OpenOptions::new().create(true).append(true).open(place.path::<CodexHarness>(Placed::Trace(VERSION)))?;
         let signal = SignalProcess::start(&place, roots.clone(), queue.clone())?;
-        Ok((archive, signal, memory))
+        Ok((archive, signal))
     });
-    let (archive, signal, memory) = match started {
+    let (archive, signal) = match started {
         Ok(started) => started,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::FAILURE;
         }
     };
+    let memory = MemoryProcess::open(&place);
     let emission = EmissionSocket { place: place.clone(), lasting: BTreeMap::new() };
     let mut world = World { signal, memory, emission, archive, queue, roots, watching: BTreeMap::new() };
     world.trace(Trace::Started(now()));
@@ -626,6 +519,3 @@ fn now() -> Moment {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     Moment(i64::try_from(since.as_nanos()).unwrap_or(i64::MAX))
 }
-
-#[cfg(test)]
-mod memory_migration_tests;
