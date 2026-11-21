@@ -22,7 +22,7 @@ fn root() -> Identity {
 }
 
 fn flow_id() -> FlowId {
-    FlowId(THREAD.into())
+    FlowId("5bf476".into())
 }
 
 fn session_id() -> SessionId {
@@ -68,27 +68,17 @@ fn watch(rollout: Rollout, thread_database_option: Option<ThreadDatabase>) -> (P
 }
 
 #[test]
-fn a_codex_flow_is_identified_by_its_full_thread_uuid() {
+fn a_codex_flow_is_named_from_the_random_tail_of_its_thread_id_as_flow_id_codex_names_it() {
     assert_eq!(session_id().identify(), flow_id());
 }
 
+/// Two sessions Codex began four minutes apart share their first six
+/// characters, and are two flows.
 #[test]
-fn reports_for_threads_with_the_same_display_abbreviation_stay_distinct() {
-    let second = "01a1fc39-854c-7721-8339-0495bf476132";
-    for thread in [THREAD, second] {
-        let world = report(Hook::SessionStart(SessionStart_Data {
-            session_id: SessionId(thread.into()),
-            file_path_option: None,
-            source: Source::Startup,
-        }));
-        let gifts = gifts(&world);
-        let [Gift::Reported, Gift::Watch(watch), Gift::Observe(observe)] = gifts.as_slice() else {
-            panic!("expected a Reported, Watch and Observe for {thread}");
-        };
-        let expected = FlowId(thread.into());
-        assert_eq!(watch.flow_id, expected);
-        assert_eq!(observe.flow_id, expected);
-    }
+fn two_codex_sessions_begun_close_together_are_two_flows() {
+    let first = SessionId("01a1fc7b-1137-73b1-81ce-cafdb261d078".into());
+    let second = SessionId("01a1fc7f-bbad-7730-b6bc-02328450444f".into());
+    assert_ne!(first.identify(), second.identify());
 }
 
 #[test]

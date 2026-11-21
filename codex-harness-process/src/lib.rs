@@ -74,10 +74,15 @@ pub trait Identifiable {
     fn identify(&self) -> FlowId;
 }
 
-/// The full native UUID identifies a Codex session in its observations and watches.
+/// A Codex thread's id is a UUID of version 7, whose first characters are its
+/// moment and are shared by every thread begun within hours; the system names
+/// a Codex flow from its random tail: six characters from the twenty-fourth of
+/// the id written without its dashes, as `flow-id codex` draws its first
+/// candidate.
 impl Identifiable for SessionId {
     fn identify(&self) -> FlowId {
-        FlowId(self.0.clone())
+        let bare: String = self.0.chars().filter(|character| *character != '-').map(|character| character.to_ascii_lowercase()).collect();
+        FlowId(bare.chars().skip(23).take(6).collect())
     }
 }
 
