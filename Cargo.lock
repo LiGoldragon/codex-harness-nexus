@@ -9,6 +9,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
+name = "autocfg"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -79,8 +85,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
+name = "cfg_aliases"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
 name = "codex-harness-nexus"
-version = "0.1.1"
+version = "0.6.0"
 dependencies = [
  "datom-codec",
  "flow-ethos",
@@ -91,26 +103,50 @@ dependencies = [
  "meta-signal-codex-harness-nexus",
  "mio",
  "nexus",
+ "nexus-exchange",
  "notify",
  "protos",
  "rkyv",
  "signal",
  "signal-codex-harness-nexus",
  "tokio",
+ "translator",
+]
+
+[[package]]
+name = "codex-harness-nexus-daemon"
+version = "0.6.0"
+dependencies = [
+ "codex-harness-nexus",
+ "flow-ethos",
+ "harness-nexus-library",
+ "meta-signal-codex-harness-nexus",
+ "nexus-exchange",
+ "nexus-serving",
+ "nix",
+ "signal",
+ "signal-codex-harness-nexus",
+ "tokio",
+ "translator",
 ]
 
 [[package]]
 name = "codex-harness-translator"
-version = "0.1.1"
+version = "0.6.0"
 dependencies = [
  "codex-harness-nexus",
  "datom-codec",
  "flow-ethos",
  "harness-nexus-library",
+ "meta-signal-codex-harness-nexus",
  "protos",
  "rkyv",
  "serde_json",
+ "signal",
  "signal-codex-harness-nexus",
+ "translator",
+ "translator-client",
+ "translator-serving",
 ]
 
 [[package]]
@@ -371,6 +407,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
 
 [[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
 name = "log"
 version = "0.4.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -381,6 +423,15 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
 
 [[package]]
 name = "memory"
@@ -406,8 +457,8 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-codex-harness-nexus"
-version = "0.2.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-codex-harness-nexus?rev=8a504bc80b12d7f75860c276f64e06f387df3ba0#8a504bc80b12d7f75860c276f64e06f387df3ba0"
+version = "0.4.0"
+source = "git+https://github.com/LiGoldragon/meta-signal-codex-harness-nexus?rev=b6039b70491a2b4b778af4b094c3b5782da2964e#b6039b70491a2b4b778af4b094c3b5782da2964e"
 dependencies = [
  "datom-codec",
  "harness-nexus-library",
@@ -459,6 +510,56 @@ dependencies = [
  "signal",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "nexus-exchange"
+version = "0.3.0"
+source = "git+https://github.com/LiGoldragon/nexus?rev=a4bc0113c10c34ec9d92cde2d650eca9324144db#a4bc0113c10c34ec9d92cde2d650eca9324144db"
+dependencies = [
+ "datom-codec",
+ "protos",
+ "rkyv",
+ "signal",
+ "translator",
+]
+
+[[package]]
+name = "nexus-querying"
+version = "0.3.0"
+source = "git+https://github.com/LiGoldragon/nexus?rev=a4bc0113c10c34ec9d92cde2d650eca9324144db#a4bc0113c10c34ec9d92cde2d650eca9324144db"
+dependencies = [
+ "nexus-exchange",
+ "rkyv",
+ "signal",
+]
+
+[[package]]
+name = "nexus-serving"
+version = "0.3.0"
+source = "git+https://github.com/LiGoldragon/nexus?rev=a4bc0113c10c34ec9d92cde2d650eca9324144db#a4bc0113c10c34ec9d92cde2d650eca9324144db"
+dependencies = [
+ "futures-channel",
+ "futures-util",
+ "mio",
+ "nexus-exchange",
+ "rkyv",
+ "signal",
+ "tokio",
+ "translator",
+]
+
+[[package]]
+name = "nix"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74523f3a35e05aba87a1d978330aef40f67b0304ac79c1c00b294c9830543db6"
+dependencies = [
+ "bitflags",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -614,6 +715,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustix"
+version = "1.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -691,12 +805,13 @@ dependencies = [
 
 [[package]]
 name = "signal-codex-harness-nexus"
-version = "0.2.0"
-source = "git+https://github.com/LiGoldragon/signal-codex-harness-nexus?rev=8bd9dc670b8103adcabf447b70d3a4fc195df7a5#8bd9dc670b8103adcabf447b70d3a4fc195df7a5"
+version = "0.3.0"
+source = "git+https://github.com/LiGoldragon/signal-codex-harness-nexus?rev=68dafec69a6f733cbee74a7a990b9aeffd0c4873#68dafec69a6f733cbee74a7a990b9aeffd0c4873"
 dependencies = [
  "datom-codec",
  "flow-ethos",
  "harness-nexus-library",
+ "nexus-exchange",
  "protos",
  "rkyv",
  "signal",
@@ -845,6 +960,51 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
+]
+
+[[package]]
+name = "translator"
+version = "0.5.2"
+source = "git+https://github.com/LiGoldragon/translator?rev=29601a3#29601a3485bf8b726e7a2da7b3fa73a8a8bce58d"
+dependencies = [
+ "datom-codec",
+ "libc",
+ "nix",
+ "protos",
+ "rkyv",
+ "rustix",
+ "signal",
+]
+
+[[package]]
+name = "translator-client"
+version = "0.3.0"
+source = "git+https://github.com/LiGoldragon/translator?rev=2739d586e1455a001661fc85a8a61b6219aa99df#2739d586e1455a001661fc85a8a61b6219aa99df"
+dependencies = [
+ "datom-codec",
+ "nexus-exchange",
+ "protos",
+ "rkyv",
+ "signal",
+ "translator",
+]
+
+[[package]]
+name = "translator-serving"
+version = "0.3.0"
+source = "git+https://github.com/LiGoldragon/translator?rev=2739d586e1455a001661fc85a8a61b6219aa99df#2739d586e1455a001661fc85a8a61b6219aa99df"
+dependencies = [
+ "datom-codec",
+ "nexus-exchange",
+ "nexus-querying",
+ "nexus-serving",
+ "nix",
+ "protos",
+ "rkyv",
+ "rustix",
+ "signal",
+ "tokio",
+ "translator",
 ]
 
 [[package]]
