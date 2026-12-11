@@ -1,19 +1,20 @@
 Emission
 [ :harness:[ SessionId FilePath ]
   :flow:[ FlowId ]
-  memory:[ Watch InstalledHooks ]
+  memory:[ Watch InstalledHome InstalledHomes ]
   :signal_codex_harness_nexus:[ IdentityFailure Observation ByteOffset Diagnostic ]
   :meta_signal_codex_harness_nexus:[ ThreadDatabases HookClient Hooks CodexHomes
-                                    CodexExecutable Installations ] ]
+                                    CodexExecutable HomeInstallation ] ]
 [ FindRollout.{ SessionId ThreadDatabases }
   ClaimIdentity.{ SessionId FlowsRoot.String IdentityProducer.String }
   ReadRollout.Watch
   IdentifyRollout.FilePath
-  Install.{ HookClient Hooks CodexHomes CodexExecutable Option<InstalledHooks> } ]
+  Install.{ HookClient Hooks CodexHomes CodexExecutable InstalledHomes } ]
 [ RolloutFinding.[ Found.FilePath Unfound ]
   IdentityClaim.[ Claimed.FlowId Unclaimed.IdentityFailure ]
   RolloutReading.[ Read.{ ⟦ Observation ⟧ ByteOffset }
                    Unreadable.Diagnostic ]
   RolloutIdentity.[ Identified.SessionId Unidentified ]
-  Installing.Installations ]
-[]
+  Installing.HomeInstalls ]
+[ HomeInstall.{ HomeInstallation Option<InstalledHome> }   ; a home's outcome, and what it is recorded as after it
+  HomeInstalls.⟦ HomeInstall ⟧ ]

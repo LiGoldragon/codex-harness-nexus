@@ -107,8 +107,8 @@ impl DaemonStarting for Daemon {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let listeners = Listeners::<CodexHarness>::bind(place, admission, translator)?;
         let lane = EmissionLane::from(listeners.paths().translator.clone());
-        let store =
-            Store::open(&place.memory_path::<CodexHarness>()).map_err(|diagnostic| diagnostic.0)?;
+        let store = Store::open(&place.memory_path(CodexHarness::name()))
+            .map_err(|diagnostic| diagnostic.0)?;
         let (sessions_watch, words) = SessionsWatch::channelled();
         Ok(Self {
             serving: Arc::new(Serving {

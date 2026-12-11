@@ -11,27 +11,32 @@ The Nexus installs Codex's hooks itself (guuc 253, p1j5). This is a subversion: 
 - `CodexHomes`, the Codex homes to install into, each a `CODEX_HOME`;
 - `CodexExecutable`, the absolute path of `codex`.
 
-They are kept in a new family, `codex_harness_hooks_v1`, with what the last whole merge installed and how each home was last installed. The configuration's family is untouched, and a store from 0.6 opens as it is, with no hook set.
+They are kept in a new family, `codex_harness_hooks_v1`, with one record per Codex home that may hold ours, and how each home was last installed. A home's record, `InstalledHome`, names the client last merged into it and the `TrustKeys` whose trust we wrote and have not cleared; a `TrustKey` is Codex's key for a hook, `<home>/hooks.json:<event>:<group>:<handler>`. The configuration's family is untouched, and a store from 0.6 opens as it is, with no hook set.
 
-**When the hooks are installed.** Once the client, the homes and the executable are set, every Configure of a hook setting sends the translator an `Install` emission. For each home, wanted now or installed before, the translator:
-1. lists the hooks through Codex's app server;
+**When the hooks are installed.** Once the client, the homes and the executable are set, every Configure of a hook setting sends the translator an `Install` emission, carrying the recorded homes. The homes it reaches are the wanted homes, then the recorded homes not among them. For each home the translator:
+1. lists the hooks through Codex's app server (session 1);
 2. merges ours into the home's `hooks.json`, written whole and moved into place;
-3. lists them again, and records the trust of ours with `config/batchWrite`.
+3. lists them again (session 2), clears the trust that is owed, and records the trust of ours with `config/batchWrite`.
 
-Ours are the command entries whose command is the hook client, the one wanted now or the one last installed.
+Ours are the command entries whose command is the hook client, the one wanted now or the one the home last recorded. The owed trust keys are the home's recorded keys, and the keys session 1 lists for commands of ours: they are cleared in session 2 unless a hook is listed under them now.
 
 **The merge.**
 - In a wanted event, the first group of ours keeps its place and runs the client, or a group of ours is appended.
 - Elsewhere ours are taken out. A group of ours that other groups follow is left empty in place, so no other entry's key, and so no other entry's trust, moves.
-- A place ours no longer holds loses its trust entry.
+- Within a group, no other handler moves to a lower place. If taking ours out would do it, that is ours before another handler, or a duplicate of ours before one, the merge is refused: the file is not written, and the home is `Unmerged`, with a diagnostic that names the event and the group. The home's record stays as it was.
+- A key owed that is not ours now and that no listed hook holds is cleared from `hooks.state`, one `replace` of `null` a key. A key another hook holds is never touched.
 - Every other entry and its trust are left as they were, Herdr's among them.
+
+**What is recorded.** The record after a home is the client and the keys of ours as Codex lists them now. It is dropped when the home is no longer wanted and no key is left. When trust could not be recorded, the record keeps the keys owed and the keys of ours now, so that the next Install finishes the cleaning, even when the home is no longer wanted. A home that is `Unmerged` keeps its record unchanged, and so does every home when the emission goes unobserved. A home that merged is recorded even when another did not, so dropping it from `CodexHomes` still takes ours out of it.
 
 **What is reported.** Each home's outcome is kept and shown in the meta readout and its subscription, as `Installations`:
 - `Installed`;
-- `Untrusted`, when the merge is kept but the trust could not be recorded;
-- `Unmerged`, when the file could not be read or written, or the emission went unobserved.
+- `Untrusted`, when the merge is kept but the trust could not be recorded, or when Codex lists no hook of ours for a wanted event: Codex drops a hook name it does not know, or knows in another case, without a word, so the diagnostic names the events unlisted (the event is the hook name with its first letter lowered). The trust of the hooks that are listed is still recorded;
+- `Unmerged`, when the file could not be read or written, when a handler of another would move, or when the emission went unobserved.
 
-**What it depends on in Codex.** The hook trust of rust-v0.129.0 and later: a user hook runs only once `hooks.state."<key>".trusted_hash` in the home's `config.toml` equals its hash. The mechanism also needs `codex app-server` speaking JSON-RPC over its standard input and output (`initialize`, then `hooks/list` with `key`, `sourcePath`, `command` and `currentHash`), and `config/batchWrite`, where a null value removes a key. The hash is Codex's own; the translator never computes it.
+**What it depends on in Codex.** The hook trust of rust-v0.129.0 and later: a user hook runs only once `hooks.state."<key>".trusted_hash` in the home's `config.toml` equals its hash. The mechanism also needs `codex app-server` speaking JSON-RPC over its standard input and output (`initialize`, then `hooks/list` with `key`, `eventName`, `sourcePath`, `command` and `currentHash`), and `config/batchWrite`, where a null `replace` removes a key. The hash is Codex's own and does not depend on a hook's place in its event; the translator never computes it.
+
+**The pins.** translator-serving 0.9.6 and translator-client 0.7.2, from translator 86999b7, and nexus, nexus-exchange and nexus-serving from nexus aaf1949 (nexus-serving 0.10.1). The translator now reopens sockets a dead process left behind, so a restarted pair binds both paths again without manual cleanup; a socket still accepting connections is left in place. The shared translator crate stays at 834a40c (translator 0.11.0), the one revision translator-serving and translator-client themselves name, so the build holds one translator.
 
 The emission's shape changed, so the daemon and the translator of a pair must both be 0.7.0.
 

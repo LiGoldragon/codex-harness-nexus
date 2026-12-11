@@ -28,7 +28,7 @@ pub use generated::folding::*;
 pub use generated::memory::*;
 pub use generated::operation::*;
 pub use generated::runtime::*;
-pub use installing::{Installing, Reaching};
+pub use installing::{Installing, Outcomes, Reaching};
 pub use naming::CodexHarness;
 pub use nexus::{ConfigurationReading, HarnessNexus, Locking, ReportFailing};
 pub use store::{Familial, Opening, Store};

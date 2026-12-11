@@ -9,8 +9,11 @@ Matrix
   SessionRecord.{ SessionId Observed Rollout }
   MalformedRecord.{ FlowId ByteOffset ParseFailure }
   StoredConfiguration.{ Configuration }
-  InstalledHooks.{ HookClient CodexHomes }   ; what the last whole merge installed: our command, and the homes it is in
-  StoredHooks.{ HookConfiguration Option<InstalledHooks> Installations } ]
+  TrustKey.String   ; Codex's key for a hook: <home>/hooks.json:<event>:<group>:<handler>
+  TrustKeys.⟦ TrustKey ⟧
+  InstalledHome.{ FilePath HookClient TrustKeys }   ; a home that may hold ours: the client last merged in, and the keys whose trust we wrote and have not cleared
+  InstalledHomes.⟦ InstalledHome ⟧
+  StoredHooks.{ HookConfiguration InstalledHomes Installations } ]
 []
 []
 []

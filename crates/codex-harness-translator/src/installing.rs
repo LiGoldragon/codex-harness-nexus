@@ -3,21 +3,23 @@
 //! Codex app server, which names each entry's key and computes its hash.
 //!
 //! Ours are the command entries whose command is the hook client, the one
-//! wanted now or the one last installed. Every other entry, and its trust,
-//! stays as it was: an entry's trust is held under its place in the file, so
-//! a group of ours that others follow is emptied in place, never removed,
-//! and no other entry's place moves.
+//! wanted now or the one the home last recorded. Every other entry, and its
+//! trust, stays as it was: an entry's trust is held under its place in the
+//! file, so a group of ours that others follow is emptied in place, never
+//! removed, a handler of ours is never taken out ahead of another's in its
+//! group, and no other entry's place moves. A merge that would move one is
+//! refused, and the file is left as it was.
 
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use codex_harness_nexus::Reaching as _;
-use codex_harness_nexus::emission::{Emittable, Install_Data};
+use codex_harness_nexus::emission::{Emittable, HomeInstall, HomeInstalls, Install_Data};
+use codex_harness_nexus::{InstalledHome, Reaching as _, TrustKey, TrustKeys};
 use harness::FilePath;
 use meta_signal_codex_harness_nexus::{
-    CodexExecutable, Diagnostic, HomeInstallation, Installation, Installations,
+    CodexExecutable, Diagnostic, HomeInstallation, Installation,
 };
 use serde_json::{Map, Value, json};
 
@@ -25,14 +27,11 @@ use crate::translating::CodexHarnessTranslator;
 
 /// Each home the Install reaches, merged and trusted in turn.
 impl Emittable<CodexHarnessTranslator> for Install_Data {
-    fn emit(&self, _translator: &CodexHarnessTranslator) -> Installations {
-        Installations(
+    fn emit(&self, _translator: &CodexHarnessTranslator) -> HomeInstalls {
+        HomeInstalls(
             self.homes()
                 .into_iter()
-                .map(|home| HomeInstallation {
-                    installation: self.installed_into(&home),
-                    file_path: home,
-                })
+                .map(|home| self.installed_into(home))
                 .collect(),
         )
     }
@@ -41,15 +40,19 @@ impl Emittable<CodexHarnessTranslator> for Install_Data {
 /// One home's install: the keys of ours listed before the merge, the
 /// merge, then the trust of ours as they now stand.
 trait HomeInstalling {
-    /// The commands of ours: the wanted client, and the one last installed.
-    fn ours(&self) -> Vec<String>;
-    fn installed_into(&self, home: &FilePath) -> Installation;
+    /// The commands of ours: the wanted client, and the one the home last
+    /// recorded.
+    fn ours(&self, recorded: Option<&InstalledHome>) -> Vec<String>;
+    /// The hooks to install into the home: every wanted hook where the home
+    /// is wanted, and none otherwise.
+    fn wanted(&self, home: &FilePath) -> Vec<&str>;
+    fn installed_into(&self, home: FilePath) -> HomeInstall;
 }
 
 impl HomeInstalling for Install_Data {
-    fn ours(&self) -> Vec<String> {
+    fn ours(&self, recorded: Option<&InstalledHome>) -> Vec<String> {
         let mut ours = vec![self.hook_client.0.clone()];
-        if let Some(installed) = &self.installed_hooks_option
+        if let Some(installed) = recorded
             && installed.hook_client != self.hook_client
         {
             ours.push(installed.hook_client.0.clone());
@@ -57,31 +60,87 @@ impl HomeInstalling for Install_Data {
         ours
     }
 
-    fn installed_into(&self, home: &FilePath) -> Installation {
-        let file = HooksFile::of(home);
-        let ours = self.ours();
-        let before = AppServer::started(&self.codex_executable, home)
-            .and_then(|mut server| server.listed(home, &file));
-        let wanted: Vec<&str> = if self.codex_homes.0.contains(home) {
+    fn wanted(&self, home: &FilePath) -> Vec<&str> {
+        if self.codex_homes.0.contains(home) {
             self.hooks.0.iter().map(|hook| hook.0.as_str()).collect()
         } else {
             vec![]
-        };
-        if let Err(diagnostic) = file.merged(&wanted, &self.hook_client.0, &ours) {
-            return Installation::Unmerged(diagnostic);
         }
-        let trusted = before.and_then(|before| {
-            AppServer::started(&self.codex_executable, home)?.trusted(
-                home,
-                &file,
-                &self.hook_client.0,
-                &ours,
-                &before,
-            )
+    }
+
+    fn installed_into(&self, home: FilePath) -> HomeInstall {
+        let recorded = self.recorded(&home);
+        let ours = self.ours(recorded);
+        let wanted = self.wanted(&home);
+        let file = HooksFile::of(&home);
+        let mut owed: Vec<TrustKey> = recorded
+            .into_iter()
+            .flat_map(|installed| installed.trust_keys.0.iter().cloned())
+            .collect();
+        let before = AppServer::started(&self.codex_executable, &home)
+            .and_then(|mut server| server.listed(&home, &file));
+        if let Ok(before) = &before {
+            for hook in before.iter().filter(|hook| ours.contains(&hook.command)) {
+                owed.add(hook.key());
+            }
+        }
+        if let Err(diagnostic) = file.merged(&wanted, &self.hook_client.0, &ours) {
+            return HomeInstall {
+                home_installation: HomeInstallation {
+                    file_path: home,
+                    installation: Installation::Unmerged(diagnostic),
+                },
+                installed_home_option: recorded.cloned(),
+            };
+        }
+        let trusted = AppServer::started(&self.codex_executable, &home)
+            .map_err(TrustFailure::unlisted)
+            .and_then(|mut server| {
+                server.trusted(&home, &file, &self.hook_client.0, &wanted, &owed)
+            });
+        let (keys, installation) = match trusted {
+            Ok(Trusted { ours, unlisted }) if unlisted.is_empty() => {
+                (ours, Installation::Installed)
+            }
+            Ok(Trusted { ours, unlisted }) => (
+                ours,
+                Installation::Untrusted(diagnostic(format!(
+                    "Codex lists no hook for {}",
+                    unlisted.join(", ")
+                ))),
+            ),
+            Err(failure) => {
+                for key in failure.ours {
+                    owed.add(key);
+                }
+                (owed, Installation::Untrusted(failure.diagnostic))
+            }
+        };
+        let wanted_home = self.codex_homes.0.contains(&home);
+        let installed_home_option = (wanted_home || !keys.is_empty()).then(|| InstalledHome {
+            file_path: home.clone(),
+            hook_client: self.hook_client.clone(),
+            trust_keys: TrustKeys(keys),
         });
-        match trusted {
-            Ok(()) => Installation::Installed,
-            Err(diagnostic) => Installation::Untrusted(diagnostic),
+        HomeInstall {
+            home_installation: HomeInstallation {
+                file_path: home,
+                installation,
+            },
+            installed_home_option,
+        }
+    }
+}
+
+/// A list of trust keys, each held once.
+trait KeyAdding {
+    fn add(&mut self, key: TrustKey);
+}
+
+impl KeyAdding for Vec<TrustKey> {
+    fn add(&mut self, key: TrustKey) {
+        if !self.contains(&key) {
+            self.push(key);
         }
     }
 }
@@ -189,6 +248,13 @@ impl EventMerging for Map<String, Value> {
             .map(|(index, _)| index)
             .collect();
         let kept = holding.first().copied().filter(|_| wanted);
+        for &index in &holding {
+            if groups[index].displaced(&is_ours, Some(index) == kept) {
+                return Err(diagnostic(format!(
+                    "taking ours out of {name} group {index} would move another hook's handler"
+                )));
+            }
+        }
         if let Some(index) = kept
             && let Some(handlers) = groups[index].get_mut("hooks").and_then(Value::as_array_mut)
         {
@@ -228,12 +294,96 @@ impl EventMerging for Map<String, Value> {
     }
 }
 
-/// A hook as the app server lists it: where its trust is held, its
-/// command, and the hash its definition has now.
+/// A matcher group, as ours are taken out of its handlers.
+trait HandlerGroup {
+    /// Whether taking ours out moves a handler that is not ours to a lower
+    /// place in the group: any of ours ahead of it goes, but for the first of
+    /// ours when `keeping_first`, which stays where it is.
+    fn displaced(&self, is_ours: &dyn Fn(&Value) -> bool, keeping_first: bool) -> bool;
+}
+
+impl HandlerGroup for Value {
+    fn displaced(&self, is_ours: &dyn Fn(&Value) -> bool, keeping_first: bool) -> bool {
+        let mut keeping = keeping_first;
+        let mut gone = false;
+        for handler in self
+            .get("hooks")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if !is_ours(handler) {
+                if gone {
+                    return true;
+                }
+            } else if keeping {
+                keeping = false;
+            } else {
+                gone = true;
+            }
+        }
+        false
+    }
+}
+
+/// A hook as the app server lists it: where its trust is held, the event
+/// Codex names it for, its command, and the hash its definition has now.
 struct ListedHook {
     key: String,
+    event_name: String,
     command: String,
     current_hash: String,
+}
+
+impl ListedHook {
+    fn key(&self) -> TrustKey {
+        TrustKey(self.key.clone())
+    }
+}
+
+/// A hook name as Codex names its event: its first letter lowered.
+trait EventNaming {
+    fn event_name(&self) -> String;
+}
+
+impl EventNaming for str {
+    fn event_name(&self) -> String {
+        let mut letters = self.chars();
+        letters
+            .next()
+            .map(|first| first.to_lowercase().chain(letters).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// What the trust of a home came to: the keys of ours as Codex lists them
+/// now, and the wanted hooks it lists none of ours for.
+struct Trusted {
+    ours: Vec<TrustKey>,
+    unlisted: Vec<String>,
+}
+
+/// A trust that could not be recorded: why, and the keys of ours listed now
+/// when they were listed.
+struct TrustFailure {
+    ours: Vec<TrustKey>,
+    diagnostic: Diagnostic,
+}
+
+impl TrustFailure {
+    /// A failure before ours were listed.
+    fn unlisted(diagnostic: Diagnostic) -> Self {
+        Self {
+            ours: vec![],
+            diagnostic,
+        }
+    }
+}
+
+impl From<Diagnostic> for TrustFailure {
+    fn from(diagnostic: Diagnostic) -> Self {
+        Self::unlisted(diagnostic)
+    }
 }
 
 /// Codex's app server for one home, spoken to over its standard input and
@@ -324,6 +474,7 @@ impl AppServer {
             .filter_map(|hook| {
                 Some(ListedHook {
                     key: hook["key"].as_str()?.into(),
+                    event_name: hook["eventName"].as_str()?.into(),
                     command: hook["command"].as_str()?.into(),
                     current_hash: hook["currentHash"].as_str()?.into(),
                 })
@@ -332,27 +483,37 @@ impl AppServer {
     }
 
     /// Trusts each of ours as it now stands, at its hash now, and forgets
-    /// the trust of each place ours held before and holds no more.
+    /// the trust of each key owed that is not ours now and no listed hook
+    /// holds. A key another hook holds is never touched. A wanted hook that
+    /// Codex lists none of ours for is reported, for Codex drops an event it
+    /// does not know without a word; the trust of the rest is still
+    /// recorded.
     fn trusted(
         &mut self,
         home: &FilePath,
         file: &HooksFile,
         client: &str,
-        ours: &[String],
-        before: &[ListedHook],
-    ) -> Result<(), Diagnostic> {
-        let now: Vec<ListedHook> = self
-            .listed(home, file)?
-            .into_iter()
+        wanted: &[&str],
+        owed: &[TrustKey],
+    ) -> Result<Trusted, TrustFailure> {
+        let listed = self.listed(home, file)?;
+        let now: Vec<&ListedHook> = listed
+            .iter()
             .filter(|hook| hook.command == client)
             .collect();
-        let mut edits: Vec<Value> = before
+        let ours: Vec<TrustKey> = now.iter().map(|hook| hook.key()).collect();
+        let unlisted: Vec<String> = wanted
             .iter()
-            .filter(|held| ours.contains(&held.command))
-            .filter(|held| !now.iter().any(|hook| hook.key == held.key))
-            .map(|held| {
+            .filter(|name| !now.iter().any(|hook| hook.event_name == name.event_name()))
+            .map(|name| (*name).into())
+            .collect();
+        let mut edits: Vec<Value> = owed
+            .iter()
+            .filter(|key| !ours.contains(key))
+            .filter(|key| !listed.iter().any(|hook| hook.key == key.0))
+            .map(|key| {
                 json!({
-                    "keyPath": format!("hooks.state.{}", quoted(&held.key)),
+                    "keyPath": format!("hooks.state.{}", quoted(&key.0)),
                     "value": null,
                     "mergeStrategy": "replace",
                 })
@@ -374,14 +535,17 @@ impl AppServer {
                 "mergeStrategy": "upsert",
             }));
         }
-        if edits.is_empty() {
-            return Ok(());
+        if !edits.is_empty() {
+            self.requested(
+                "config/batchWrite",
+                json!({ "edits": edits, "reloadUserConfig": true }),
+            )
+            .map_err(|diagnostic| TrustFailure {
+                ours: ours.clone(),
+                diagnostic,
+            })?;
         }
-        self.requested(
-            "config/batchWrite",
-            json!({ "edits": edits, "reloadUserConfig": true }),
-        )
-        .map(|_| ())
+        Ok(Trusted { ours, unlisted })
     }
 }
 

@@ -14,7 +14,9 @@ use signal_codex_harness_nexus::{Changed, Diagnostic};
 
 use crate::diagnosing::Diagnosing as _;
 use crate::generated::folding::SessionChange;
-use crate::generated::memory::{MalformedRecord, SessionRecord, StoredConfiguration, StoredHooks};
+use crate::generated::memory::{
+    InstalledHomes, MalformedRecord, SessionRecord, StoredConfiguration, StoredHooks,
+};
 use crate::generated::runtime::{Keepable, Planned, Remembering, Sessional, Settable};
 
 const SCHEMA_VERSION: SchemaVersion = SchemaVersion::new(1);
@@ -255,7 +257,7 @@ impl Remembering for Store {
                     codex_homes_option: None,
                     codex_executable_option: None,
                 },
-                installed_hooks_option: None,
+                installed_homes: InstalledHomes(vec![]),
                 installations: Installations(vec![]),
             }),
             [stored] => Ok(stored.clone()),

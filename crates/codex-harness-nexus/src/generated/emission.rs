@@ -13,6 +13,23 @@ extern crate alloc;
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct HomeInstall {
+    pub home_installation: meta_signal_codex_harness_nexus::HomeInstallation,
+    pub installed_home_option: core::option::Option<super::memory::InstalledHome>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct HomeInstalls(pub alloc::vec::Vec<HomeInstall>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct FindRollout_Data {
     pub session_id: harness::SessionId,
     pub thread_databases: meta_signal_codex_harness_nexus::ThreadDatabases,
@@ -53,7 +70,7 @@ pub struct Install_Data {
     pub hooks: meta_signal_codex_harness_nexus::Hooks,
     pub codex_homes: meta_signal_codex_harness_nexus::CodexHomes,
     pub codex_executable: meta_signal_codex_harness_nexus::CodexExecutable,
-    pub installed_hooks_option: core::option::Option<super::memory::InstalledHooks>,
+    pub installed_homes: super::memory::InstalledHomes,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -129,7 +146,7 @@ pub enum Outcome {
     IdentityClaim(IdentityClaim_Data),
     RolloutReading(RolloutReading_Data),
     RolloutIdentity(RolloutIdentity_Data),
-    Installing(meta_signal_codex_harness_nexus::Installations),
+    Installing(HomeInstalls),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -157,5 +174,5 @@ impl Emitted for harness::FilePath {
 }
 #[rustfmt::skip]
 impl Emitted for Install_Data {
-    type Outcome = meta_signal_codex_harness_nexus::Installations;
+    type Outcome = HomeInstalls;
 }

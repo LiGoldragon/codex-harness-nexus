@@ -61,15 +61,37 @@ pub struct StoredConfiguration {
     pub configuration: meta_signal_codex_harness_nexus::Configuration,
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct TrustKey(pub alloc::string::String);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct InstalledHooks {
+pub struct TrustKeys(pub alloc::vec::Vec<TrustKey>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct InstalledHome {
+    pub file_path: harness::FilePath,
     pub hook_client: meta_signal_codex_harness_nexus::HookClient,
-    pub codex_homes: meta_signal_codex_harness_nexus::CodexHomes,
+    pub trust_keys: TrustKeys,
 }
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct InstalledHomes(pub alloc::vec::Vec<InstalledHome>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -78,6 +100,6 @@ pub struct InstalledHooks {
 )]
 pub struct StoredHooks {
     pub hook_configuration: meta_signal_codex_harness_nexus::HookConfiguration,
-    pub installed_hooks_option: core::option::Option<InstalledHooks>,
+    pub installed_homes: InstalledHomes,
     pub installations: meta_signal_codex_harness_nexus::Installations,
 }

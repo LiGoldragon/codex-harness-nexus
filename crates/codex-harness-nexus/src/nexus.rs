@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use harness::{FilePath, Observable};
 use meta_signal_codex_harness_nexus::{
     Configuration, ConfigurationChange, ConfigurationReadout, ConfigurationRefusal,
-    HookConfiguration, Installations, Set,
+    HookConfiguration, Set,
 };
 use nexus::{Capacity, CapacityRefusal, Publisher, Publishing};
 use signal::Following as _;
@@ -20,8 +20,8 @@ use translator_serving::{DepthLimit, NodeLimit, TextLimits, ValidTextBudget};
 
 use crate::carried::Carried;
 use crate::generated::emission::{
-    ClaimIdentity_Data, FindRollout_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer,
-    Install_Data, RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
+    ClaimIdentity_Data, FindRollout_Data, FlowsRoot, HomeInstalls, IdentityClaim_Data,
+    IdentityProducer, Install_Data, RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
 };
 use crate::generated::folding::Folding;
 use crate::generated::memory::{Rollout, SessionRecord, StoredHooks, Watch};
@@ -30,7 +30,7 @@ use crate::generated::runtime::{
     Attempting, NamingPaths, Observing, Operable, Performed, Performing, ReadyConfiguration,
     Readying, Remembering, Sessional,
 };
-use crate::installing::{Installing as _, Reaching as _};
+use crate::installing::{Installing as _, Outcomes as _, Reaching as _};
 use crate::store::Store;
 use crate::watching::{Replacing as _, SessionsWatch};
 
@@ -92,7 +92,7 @@ trait HookConfiguring {
 
 impl<Translator> HookConfiguring for HarnessNexus<Translator>
 where
-    Install_Data: Carried<Translator, Outcome = Installations>,
+    Install_Data: Carried<Translator, Outcome = HomeInstalls>,
 {
     fn configure_hooks(&self, set: &Set) -> Result<Set, ConfigurationRefusal> {
         let unrecorded = |diagnostic: Diagnostic| {
@@ -102,20 +102,20 @@ where
         };
         let stored = self.store.hooks().map_err(unrecorded)?;
         let hook_configuration = HookConfiguration::after(stored.hook_configuration, set.clone());
-        let install = hook_configuration.install(stored.installed_hooks_option.clone());
-        let (installed_hooks_option, installations) = match &install {
+        let install = hook_configuration.install(stored.installed_homes.clone());
+        let (installed_homes, installations) = match &install {
             Some(install) => {
-                let installations = install
+                let outcomes = install
                     .carried(&self.translator)
                     .unwrap_or_else(|unobserved| install.unmerged(&unobserved));
-                (install.after(&installations), installations)
+                (outcomes.installed_homes(), outcomes.installations())
             }
-            None => (stored.installed_hooks_option, stored.installations),
+            None => (stored.installed_homes, stored.installations),
         };
         self.store
             .keep_hooks(StoredHooks {
                 hook_configuration,
-                installed_hooks_option,
+                installed_homes,
                 installations: installations.clone(),
             })
             .map_err(unrecorded)?;
@@ -463,7 +463,7 @@ where
 
 impl<Translator> meta_signal_codex_harness_nexus::Answering for HarnessNexus<Translator>
 where
-    Install_Data: Carried<Translator, Outcome = Installations>,
+    Install_Data: Carried<Translator, Outcome = HomeInstalls>,
 {
     /// Every setting is the Nexus's, the text budget among them: a budget
     /// within Signal's bounds is kept and shown in the readout, and one out of

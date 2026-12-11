@@ -3,6 +3,5 @@ use translator_serving::{BootstrapReading, TranslatorBootstrap, TranslatorServin
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bootstrap = TranslatorBootstrap::read_standard_input()?;
-    CodexHarnessTranslator::from(&bootstrap).serve(&bootstrap)?;
-    Ok(())
+    match CodexHarnessTranslator::serve(CodexHarnessTranslator::from(&bootstrap), &bootstrap)? {}
 }
