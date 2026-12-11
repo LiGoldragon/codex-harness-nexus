@@ -1,5 +1,17 @@
 # Upgrades
 
+## 0.6.3
+
+Every caller's report is admitted (osh7, which withdraws e1am). A caller that reaches the public socket directly is answered as the paired translator is, and its subscription is carried. signal-codex-harness-nexus 0.8.0 no longer has `UnboundPeer`; this version pins it, and the store is unchanged.
+
+The 0.6.2 notes are corrected:
+
+- No report authority belongs to the paired translator. A Nexus keeps nobody out and checks only what it needs to run.
+- Both sockets, meta and public, admit any peer that can open them. That is how a Nexus serves, not a boundary waiting on a ruling. Who can open them is the host's business: its users, its kernel, and the 0700 place directory the sockets are bound in.
+- The translator mend, which would have taken emissions from the paired Nexus alone (gws4), does not land.
+
+This version is not deployed until the text-budget ruling xw0p is built.
+
 ## 0.6.2
 
 The Codex Harness Nexus moves onto ethos-zero 36 and the train: Flow 58d9a7a, harness-nexus-library 0.3.1, signal-codex-harness-nexus 0.7.0 and meta-signal-codex-harness-nexus 0.6.0.

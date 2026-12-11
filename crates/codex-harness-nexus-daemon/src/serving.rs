@@ -20,9 +20,7 @@ use nexus_serving::{
 use shared_translator::placement::Place;
 use shared_translator::{Caller, PeerIdentity};
 use signal::{Frame, FrameCapacity};
-use signal_codex_harness_nexus::{
-    Answer, Answerable as _, Changed, Input, Observations, Output, ReportFailure,
-};
+use signal_codex_harness_nexus::{Answer, Answerable as _, Changed, Input, Observations, Output};
 
 use crate::emitting::PairedTranslator;
 use crate::waking::{ReadyOpening as _, WatchFollowing as _};
@@ -160,10 +158,8 @@ impl DaemonStarting for Daemon {
             };
             let _ = meta_failed.send(ListenerFailure::Meta(error));
         });
-        // The public socket serves the paired translator alone: the serving
-        // tells each connection's peer by its pidfd and hands this Nexus the
-        // authority its PeerAdmitting names for it, and a direct caller's is
-        // refused when it asks.
+        // The public socket keeps nobody out: every caller, the translator or a
+        // direct one, has the one authority this Nexus's PeerAdmitting names.
         let public = self;
         std::thread::spawn(move || {
             let error = loop {
@@ -171,7 +167,7 @@ impl DaemonStarting for Daemon {
                     Ok(accepted) => {
                         runtime.spawn(PublicConnection::<Daemon>::serve(
                             accepted.stream,
-                            accepted.authority,
+                            (),
                             public.clone(),
                             Arc::clone(&public.serving.bounds),
                         ));
@@ -224,37 +220,15 @@ impl MetaAnswering for Daemon {
     }
 }
 
-/// Who a public connection was admitted as: the paired translator, through
-/// which every caller of this Nexus speaks text, or a caller that reached the
-/// socket directly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PublicAuthority {
-    Translator,
-    Direct,
-}
-
-/// The serving tells the paired translator's connection from every other, and
-/// this Nexus gives a direct caller an authority that reports nothing: report
-/// authority is the paired translator's.
+/// The public socket keeps nobody out: the translator and a caller that
+/// reaches the socket directly each have the one authority there is, so each
+/// is answered alike.
 impl PeerAdmitting for Daemon {
-    type Authority = PublicAuthority;
+    type Authority = ();
 
-    fn translator() -> PublicAuthority {
-        PublicAuthority::Translator
-    }
+    fn translator() {}
 
-    fn peer(&self, _caller: &Caller) -> PublicAuthority {
-        PublicAuthority::Direct
-    }
-}
-
-/// Who one exchange is answered for: the paired translator, whose query is
-/// attempted, or a direct caller, which is told it is unbound and gains no
-/// attempt and no subscription.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PublicGrant {
-    Translator,
-    Unbound,
+    fn peer(&self, _caller: &Caller) {}
 }
 
 impl PublicServing for Daemon {
@@ -265,49 +239,32 @@ impl PublicServing for Daemon {
     type State = Observations;
     type Change = Changed;
     type Configuration = Bounds;
-    type Authority = PublicAuthority;
-    type Grant = PublicGrant;
+    type Authority = ();
+    type Grant = ();
     type Input = Input;
 
     fn configuration(&self) -> Option<Arc<Bounds>> {
         Some(Arc::clone(&self.serving.bounds))
     }
 
-    /// Every exchange is admitted: the paired translator's under its own
-    /// grant, and a direct caller's under the grant that is answered
-    /// `ReportRefused(UnboundPeer)`, whatever it asked, for only the paired
-    /// translator reports.
-    fn admitted(
-        &self,
-        authority: &PublicAuthority,
-        _caller: &Caller,
-        query: Input,
-    ) -> Option<(PublicGrant, Input)> {
-        let grant = match authority {
-            PublicAuthority::Translator => PublicGrant::Translator,
-            PublicAuthority::Direct => PublicGrant::Unbound,
-        };
-        Some((grant, query))
+    fn admitted(&self, _authority: &(), _caller: &Caller, query: Input) -> Option<((), Input)> {
+        Some(((), query))
     }
 
     fn answer(
         &self,
-        grant: PublicGrant,
+        _grant: (),
         input: Input,
         _configuration: Arc<Bounds>,
     ) -> Reply<Output, Observations, Changed> {
-        match grant {
-            PublicGrant::Unbound => Reply::Once(Output::ReportRefused(ReportFailure::UnboundPeer)),
-            PublicGrant::Translator => match input.answer(&self.serving.nexus) {
-                Answer::Once(output) => Reply::Once(output),
-                Answer::Subscribed(stream) => Reply::Subscribed(stream),
-            },
+        match input.answer(&self.serving.nexus) {
+            Answer::Once(output) => Reply::Once(output),
+            Answer::Subscribed(stream) => Reply::Subscribed(stream),
         }
     }
 
-    /// Only the paired translator's subscription is carried.
-    fn carried(&self, grant: &PublicGrant, _closing: &Arc<SubscriptionClosing>) -> bool {
-        matches!(grant, PublicGrant::Translator)
+    fn carried(&self, _grant: &(), _closing: &Arc<SubscriptionClosing>) -> bool {
+        true
     }
 
     fn answered(output: Output) -> Output {
