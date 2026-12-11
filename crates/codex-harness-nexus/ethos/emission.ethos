@@ -2,8 +2,9 @@ Emission
 [ :harness:[ SessionId FilePath ]
   :flow:[ FlowId ]
   memory:Watch
-  :signal_codex_harness_nexus:[ IdentityFailure Observation ByteOffset Diagnostic ] ]
-[ FindRollout.SessionId
+  :signal_codex_harness_nexus:[ IdentityFailure Observation ByteOffset Diagnostic ]
+  :meta_signal_codex_harness_nexus:[ ThreadDatabases ] ]
+[ FindRollout.{ SessionId ThreadDatabases }
   ClaimIdentity.{ SessionId FlowsRoot.String IdentityProducer.String }
   ReadRollout.Watch
   IdentifyRollout.FilePath ]

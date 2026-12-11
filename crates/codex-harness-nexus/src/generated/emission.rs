@@ -8,6 +8,16 @@
 #[rustfmt::skip]
 extern crate alloc;
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct FindRollout_Data {
+    pub session_id: harness::SessionId,
+    pub thread_databases: meta_signal_codex_harness_nexus::ThreadDatabases,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -39,7 +49,7 @@ pub struct ClaimIdentity_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Emission {
-    FindRollout(harness::SessionId),
+    FindRollout(FindRollout_Data),
     ClaimIdentity(ClaimIdentity_Data),
     ReadRollout(super::memory::Watch),
     IdentifyRollout(harness::FilePath),
@@ -115,7 +125,7 @@ pub trait Emittable<Translator>: Emitted {
     fn emit(&self, translator: &Translator) -> Self::Outcome;
 }
 #[rustfmt::skip]
-impl Emitted for harness::SessionId {
+impl Emitted for FindRollout_Data {
     type Outcome = RolloutFinding_Data;
 }
 #[rustfmt::skip]

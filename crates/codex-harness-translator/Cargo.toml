@@ -1,6 +1,6 @@
 [package]
 name = "codex-harness-translator"
-version = "0.6.4"
+version = "0.6.5"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -27,6 +27,7 @@ translator-client.workspace = true
 translator-serving.workspace = true
 rkyv.workspace = true
 serde_json.workspace = true
+rusqlite.workspace = true
 datom-codec = { workspace = true, optional = true }
 protos = { workspace = true, optional = true }
 

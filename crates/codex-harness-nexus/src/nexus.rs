@@ -5,7 +5,7 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use harness::{FilePath, Observable, SessionId};
+use harness::{FilePath, Observable};
 use meta_signal_codex_harness_nexus::{
     Configuration, ConfigurationChange, ConfigurationReadout, ConfigurationRefusal, Set,
 };
@@ -18,8 +18,8 @@ use translator_serving::{DepthLimit, NodeLimit, TextLimits, ValidTextBudget};
 
 use crate::carried::Carried;
 use crate::generated::emission::{
-    ClaimIdentity_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer, RolloutFinding_Data,
-    RolloutIdentity_Data, RolloutReading_Data,
+    ClaimIdentity_Data, FindRollout_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer,
+    RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
 };
 use crate::generated::folding::Folding;
 use crate::generated::memory::{Rollout, SessionRecord, Watch};
@@ -88,7 +88,7 @@ impl<Value> Locking<Value> for Mutex<Value> {
 
 impl<Translator> Attempting for HarnessNexus<Translator>
 where
-    SessionId: Carried<Translator, Outcome = RolloutFinding_Data>,
+    FindRollout_Data: Carried<Translator, Outcome = RolloutFinding_Data>,
     ClaimIdentity_Data: Carried<Translator, Outcome = IdentityClaim_Data>,
     Watch: Carried<Translator, Outcome = RolloutReading_Data>,
     FilePath: Carried<Translator, Outcome = RolloutIdentity_Data>,
@@ -137,7 +137,12 @@ where
                     ) => (None, None),
                     (Hook::SessionStart(start), _) => match &start.file_path_option {
                         Some(path) => (Some(Rollout::Pending(path.clone())), None),
-                        None => match session.carried(&self.translator) {
+                        None => match (FindRollout_Data {
+                            session_id: session.clone(),
+                            thread_databases: ready.thread_databases.clone(),
+                        })
+                        .carried(&self.translator)
+                        {
                             Ok(RolloutFinding_Data::Found(path)) => {
                                 (Some(Rollout::Pending(path)), None)
                             }
@@ -261,7 +266,7 @@ impl ReportFailing for FoldRefusal {
 
 impl<Translator> Performing for HarnessNexus<Translator>
 where
-    SessionId: Carried<Translator, Outcome = RolloutFinding_Data>,
+    FindRollout_Data: Carried<Translator, Outcome = RolloutFinding_Data>,
     ClaimIdentity_Data: Carried<Translator, Outcome = IdentityClaim_Data>,
     Watch: Carried<Translator, Outcome = RolloutReading_Data>,
     FilePath: Carried<Translator, Outcome = RolloutIdentity_Data>,
@@ -368,7 +373,7 @@ impl<Translator> Observing for HarnessNexus<Translator> {
 
 impl<Translator> signal_codex_harness_nexus::Answering for HarnessNexus<Translator>
 where
-    SessionId: Carried<Translator, Outcome = RolloutFinding_Data>,
+    FindRollout_Data: Carried<Translator, Outcome = RolloutFinding_Data>,
     ClaimIdentity_Data: Carried<Translator, Outcome = IdentityClaim_Data>,
     Watch: Carried<Translator, Outcome = RolloutReading_Data>,
     FilePath: Carried<Translator, Outcome = RolloutIdentity_Data>,

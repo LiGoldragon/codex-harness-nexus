@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::thread::JoinHandle;
 
 use codex_harness_nexus::emission::{
-    ClaimIdentity_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer, Outcome,
+    ClaimIdentity_Data, FindRollout_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer, Outcome,
     RolloutIdentity_Data,
 };
 use codex_harness_nexus::{
@@ -168,7 +168,8 @@ impl Answering for Frame {
     }
 }
 
-/// The one session, and the one identity claim, every test emits for.
+/// The one session, the one rollout finding and the one identity claim
+/// every test emits for.
 trait Fixture {
     fn fixture() -> Self;
 }
@@ -176,6 +177,15 @@ trait Fixture {
 impl Fixture for SessionId {
     fn fixture() -> Self {
         Self("01a1e4cb-c2d2-7d91-86ea-0b4c85ce34be".into())
+    }
+}
+
+impl Fixture for FindRollout_Data {
+    fn fixture() -> Self {
+        Self {
+            session_id: SessionId::fixture(),
+            thread_databases: meta::ThreadDatabases(vec![FilePath("/state_5.sqlite".into())]),
+        }
     }
 }
 
@@ -194,7 +204,7 @@ fn a_translator_not_reached_is_an_unsubmitted_emission_and_never_a_rollout_unfou
     let lanes = Lanes::made("unreached");
     let translator = lanes.unreached();
     assert_eq!(
-        SessionId::fixture().carried(&translator),
+        FindRollout_Data::fixture().carried(&translator),
         Err(Unobserved::Unsubmitted)
     );
     assert_eq!(
@@ -233,7 +243,7 @@ fn a_translator_closing_unanswered_or_answering_another_emission_leaves_it_unans
         "misanswering.sock",
         vec![Some(Frame::frame(Kind::Answered, other.bytes().to_vec()))],
     );
-    let finding = SessionId::fixture().carried(&misanswering);
+    let finding = FindRollout_Data::fixture().carried(&misanswering);
     answering.join().expect("the misanswering translator");
     assert_eq!(finding, Err(Unobserved::Unanswered));
 }

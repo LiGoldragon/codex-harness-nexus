@@ -5,11 +5,11 @@
 //! the emission went unobserved.
 
 use codex_harness_nexus::emission::{
-    ClaimIdentity_Data, Emission, IdentityClaim_Data, Outcome, RolloutFinding_Data,
-    RolloutIdentity_Data, RolloutReading_Data,
+    ClaimIdentity_Data, Emission, FindRollout_Data, IdentityClaim_Data, Outcome,
+    RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
 };
 use codex_harness_nexus::{Carried, Watch};
-use harness::{FilePath, SessionId};
+use harness::FilePath;
 use nexus_exchange::ValidAdmission;
 use nexus_serving::{EmissionLane, Emitting as _, Unobserved};
 
@@ -87,7 +87,7 @@ impl Carrying for PairedTranslator {
 
 /// Each emission's outcome is the translator's answer as it came, or the
 /// `Unobserved` the emission went unobserved as.
-impl Carried<PairedTranslator> for SessionId {
+impl Carried<PairedTranslator> for FindRollout_Data {
     fn carried(&self, translator: &PairedTranslator) -> Result<RolloutFinding_Data, Unobserved> {
         translator.carry(Emission::FindRollout(self.clone()))
     }

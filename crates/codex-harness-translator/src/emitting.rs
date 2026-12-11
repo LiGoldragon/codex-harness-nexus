@@ -1,15 +1,17 @@
 //! Each emission of the Codex Harness Nexus, carried into the world by its
-//! translator process: the identity producer run, the rollout read from its
-//! offset to its last whole row, and a rollout's first row read for its
-//! session.
+//! translator process: a session's rollout looked up in Codex's thread
+//! databases, the identity producer run, the rollout read from its offset to
+//! its last whole row, and a rollout's first row read for its session.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::process::Command;
 
+use rusqlite::{Connection, OpenFlags};
+
 use codex_harness_nexus::emission::{
-    ClaimIdentity_Data, Emittable, IdentityClaim_Data, RolloutFinding_Data, RolloutIdentity_Data,
-    RolloutReading_Data, RolloutReading_Data_Read_Data,
+    ClaimIdentity_Data, Emittable, FindRollout_Data, IdentityClaim_Data, RolloutFinding_Data,
+    RolloutIdentity_Data, RolloutReading_Data, RolloutReading_Data_Read_Data,
 };
 use codex_harness_nexus::{Diagnosing as _, Watch};
 use flow::FlowId;
@@ -22,11 +24,33 @@ use signal_codex_harness_nexus::{
 use crate::generated::rollout::{Interpretable, RowText};
 use crate::translating::CodexHarnessTranslator;
 
-/// Codex's own thread database is not read yet: a session whose hook names
-/// no path waits for its rollout to appear in a sessions directory.
-impl Emittable<CodexHarnessTranslator> for SessionId {
+/// A session's rollout, as Codex records it in its own thread databases,
+/// each opened for reading alone and asked in the order they are set. The
+/// first that holds the thread names its rollout; a session no database
+/// holds, or whose databases cannot be read, is Unfound, and waits for its
+/// rollout to appear in a sessions directory.
+impl Emittable<CodexHarnessTranslator> for FindRollout_Data {
     fn emit(&self, _translator: &CodexHarnessTranslator) -> RolloutFinding_Data {
-        RolloutFinding_Data::Unfound
+        self.thread_databases
+            .0
+            .iter()
+            .find_map(|database| {
+                Connection::open_with_flags(
+                    &database.0,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )
+                .and_then(|connection| {
+                    connection.query_row(
+                        "SELECT rollout_path FROM threads WHERE id = ?1",
+                        [&self.session_id.0],
+                        |row| row.get::<_, String>(0),
+                    )
+                })
+                .ok()
+            })
+            .map_or(RolloutFinding_Data::Unfound, |path| {
+                RolloutFinding_Data::Found(FilePath(path))
+            })
     }
 }
 

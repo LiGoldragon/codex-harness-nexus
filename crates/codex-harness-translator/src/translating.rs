@@ -74,7 +74,7 @@ impl EmissionAnswering for CodexHarnessTranslator {
 
     fn emitted(&self, emission: Emission) -> Outcome {
         match emission {
-            Emission::FindRollout(session) => Outcome::RolloutFinding(session.emit(self)),
+            Emission::FindRollout(finding) => Outcome::RolloutFinding(finding.emit(self)),
             Emission::ClaimIdentity(claim) => Outcome::IdentityClaim(claim.emit(self)),
             Emission::ReadRollout(watch) => Outcome::RolloutReading(watch.emit(self)),
             Emission::IdentifyRollout(path) => Outcome::RolloutIdentity(path.emit(self)),

@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.6.5
+
+A session whose start names no rollout has its rollout looked up in Codex's own thread databases (guuc 236, p1j5). The `FindRollout` emission now carries the configured `ThreadDatabases` with the session's id. The translator opens each database for reading only, in the order they are set, and asks it `SELECT rollout_path FROM threads WHERE id = ?1`. The first database that holds the thread names the rollout, and the Nexus watches it. When no database holds the thread, or none can be read, the session is Unfound, and it waits for its rollout to appear in a sessions directory, as before. The translator links SQLite through rusqlite 0.37, built bundled. Because the emission's shape changed, the daemon and the translator of a pair must both be 0.6.5. The wire of the public and meta contracts and the store are unchanged.
+
 ## 0.6.4
 
 The hook client `codex-harness-hook` comes with the translator (p1j5). Codex runs it at a hook with the hook's JSON on its standard input. It reads the payload as the typed `Report.Hook`: `SessionStart` with the thread's id and the rollout path when one is named, `PermissionRequest`, `PostToolUse`, and `PostCompact` with its trigger. It sends the report on the translator's public text lane, as `codex-harness` would, and finds its place as the other CLIs do, from `codex-harness.datom`. It prints nothing and always exits 0, so a hook of ours never stops Codex: a payload it cannot read, an event it does not know or an absent translator sends nothing. The `cli` package installs it beside `codex-harness` and `codex-harness-meta`. Nothing installs it as a Codex hook yet. The wire, the contracts and the store are unchanged.
