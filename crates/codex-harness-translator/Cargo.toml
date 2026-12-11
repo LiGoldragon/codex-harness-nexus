@@ -1,6 +1,6 @@
 [package]
 name = "codex-harness-translator"
-version = "0.6.3"
+version = "0.6.4"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -48,6 +48,11 @@ required-features = ["text"]
 [[bin]]
 name = "codex-harness-pair"
 path = "src/bin/codex-harness-pair.rs"
+required-features = ["text"]
+
+[[bin]]
+name = "codex-harness-hook"
+path = "src/bin/codex-harness-hook.rs"
 required-features = ["text"]
 
 [lints]

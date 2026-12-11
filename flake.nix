@@ -33,7 +33,7 @@
           '';
           cli = pkgs.runCommand "codex-harness-nexus-cli" { } ''
             mkdir -p "$out/bin" "$out/libexec"
-            for executable in codex-harness codex-harness-meta; do
+            for executable in codex-harness codex-harness-meta codex-harness-hook; do
               cp ${built}/bin/$executable "$out/bin/$executable"
             done
             cp ${built}/bin/codex-harness-pair "$out/libexec/codex-harness-pair-launcher"
@@ -80,8 +80,8 @@
               cd ${./crates}
               rustfmt --edition 2024 --check \
                 codex-harness-nexus/src/{lib,carried,diagnosing,folded,naming,nexus,store,views,watching}.rs \
-                codex-harness-translator/src/{lib,emitting,rollout,translating}.rs \
-                codex-harness-translator/src/bin/{codex-harness,codex-harness-meta,codex-harness-translator,codex-harness-pair}.rs \
+                codex-harness-translator/src/{lib,emitting,hook,rollout,translating}.rs \
+                codex-harness-translator/src/bin/{codex-harness,codex-harness-meta,codex-harness-translator,codex-harness-pair,codex-harness-hook}.rs \
                 codex-harness-nexus-daemon/src/{lib,bootstrap,emitting,main,serving,waking}.rs \
                 codex-harness-nexus-daemon/tests/{bootstrap_order,lane_failure}.rs
               touch "$out"
@@ -100,6 +100,8 @@
               done
               ethos-zero "Generate.{ [ ${./crates/codex-harness-translator/ethos}/rollout.ethos ] $PWD/generated }"
               diff -u ${./crates/codex-harness-translator/src/generated}/rollout.rs generated/rollout.rs
+              ethos-zero "Generate.{ [ ${./crates/codex-harness-translator/ethos}/hook.ethos ] $PWD/generated }"
+              diff -u ${./crates/codex-harness-translator/src/generated}/hook.rs generated/hook.rs
               touch "$out"
             '';
           };

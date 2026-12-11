@@ -3,15 +3,19 @@
 //! (`translator-serving`), and carries each emission of the Nexus into the
 //! world, reading Codex's own text, the rollout rows, its first session row
 //! and the identity producer's answer. Its CLIs are on the client end
-//! (`translator-client`).
+//! (`translator-client`), and so is the hook client, which reads Codex's hook
+//! payload as the hook it reports.
 
 mod generated {
+    pub mod hook;
     pub mod rollout;
 }
 mod emitting;
+mod hook;
 mod rollout;
 mod translating;
 
 pub use codex_harness_nexus::CodexHarness;
+pub use generated::hook::*;
 pub use generated::rollout::*;
 pub use translating::CodexHarnessTranslator;

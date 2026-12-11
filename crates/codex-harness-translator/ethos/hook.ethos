@@ -1,0 +1,5 @@
+Library
+[ :signal_codex_harness_nexus:[ Hook ParseFailure ] ]
+[ HookPayload.String ]
+[ HookInterpretable.[ hook.[ Result<Hook ParseFailure> ] ] ]
+[ HookPayload.[ HookInterpretable ] ]

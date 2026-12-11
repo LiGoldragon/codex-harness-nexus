@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.6.4
+
+The hook client `codex-harness-hook` comes with the translator (p1j5). Codex runs it at a hook with the hook's JSON on its standard input. It reads the payload as the typed `Report.Hook`: `SessionStart` with the thread's id and the rollout path when one is named, `PermissionRequest`, `PostToolUse`, and `PostCompact` with its trigger. It sends the report on the translator's public text lane, as `codex-harness` would, and finds its place as the other CLIs do, from `codex-harness.datom`. It prints nothing and always exits 0, so a hook of ours never stops Codex: a payload it cannot read, an event it does not know or an absent translator sends nothing. The `cli` package installs it beside `codex-harness` and `codex-harness-meta`. Nothing installs it as a Codex hook yet. The wire, the contracts and the store are unchanged.
+
 ## 0.6.3
 
 Every caller's report is admitted (osh7, which withdraws e1am). A caller that reaches the public socket directly is answered as the paired translator is, and its subscription is carried. signal-codex-harness-nexus 0.8.0 no longer has `UnboundPeer`; this version pins it, and the store is unchanged.
