@@ -5,20 +5,21 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use harness::{FilePath, Observable, Session};
+use harness::{FilePath, Observable, SessionId};
 use meta_signal_codex_harness_nexus::{
     Configuration, ConfigurationChange, ConfigurationReadout, ConfigurationRefusal, Set,
 };
 use nexus::{Capacity, CapacityRefusal, Publisher, Publishing};
 use signal_codex_harness_nexus::{
-    Changed, Diagnostic, Hook, Observation, Observations, Output, ReportFailure,
+    Changed, Diagnostic, FoldRefusal, Hook, MemoryFault, Observation, Observations, Output,
+    ReportFailure, RolloutFailure,
 };
 
 use crate::generated::emission::{
     ClaimIdentity_Data, Emittable, FlowsRoot, IdentityClaim_Data, IdentityProducer,
     RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
 };
-use crate::generated::folding::{FoldRefusal, Folding};
+use crate::generated::folding::Folding;
 use crate::generated::memory::{Rollout, SessionRecord, Watch};
 use crate::generated::operation::{EventBatch, Operation, Outcome, ReportedLaneFailed_Data};
 use crate::generated::runtime::{
@@ -85,7 +86,7 @@ impl<Value> Locking<Value> for Mutex<Value> {
 
 impl<Translator> Attempting for HarnessNexus<Translator>
 where
-    Session: Emittable<Translator, Outcome = RolloutFinding_Data>,
+    SessionId: Emittable<Translator, Outcome = RolloutFinding_Data>,
     ClaimIdentity_Data: Emittable<Translator, Outcome = IdentityClaim_Data>,
     Watch: Emittable<Translator, Outcome = RolloutReading_Data>,
     FilePath: Emittable<Translator, Outcome = RolloutIdentity_Data>,
@@ -94,7 +95,7 @@ where
         let ready = self
             .store
             .configuration()
-            .map_err(ReportFailure::Unrecorded)?
+            .map_err(Diagnostic::report_failure)?
             .ready()
             .ok_or(ReportFailure::Unconfigured)?;
         match input.operation() {
@@ -103,11 +104,11 @@ where
                 let record = self
                     .store
                     .recall(session.clone())
-                    .map_err(ReportFailure::Unrecorded)?;
+                    .map_err(Diagnostic::report_failure)?;
                 let flow_id = match (&record, &hook) {
                     (Some(record), _) => record.observed.flow_id.clone(),
                     (None, Hook::SessionStart(_)) => match (ClaimIdentity_Data {
-                        session: session.clone(),
+                        session_id: session.clone(),
                         flows_root: FlowsRoot(ready.flows_root.0.clone()),
                         identity_producer: IdentityProducer(ready.identity_producer.0.clone()),
                     })
@@ -153,7 +154,7 @@ where
                     _ => (None, None),
                 };
                 let event_batch = EventBatch {
-                    session,
+                    session_id: session,
                     flow_id,
                     observation_vector: hook.events().into_iter().map(Observation::Event).collect(),
                     rollout_option,
@@ -170,18 +171,13 @@ where
                 let record = self
                     .store
                     .recall_all()
-                    .map_err(ReportFailure::Unrecorded)?
+                    .map_err(Diagnostic::report_failure)?
                     .into_iter()
                     .find(|record| record.observed.flow_id == watch.flow_id)
-                    .ok_or_else(|| {
-                        ReportFailure::Unrecorded(Diagnostic(format!(
-                            "no session holds flow {}",
-                            watch.flow_id.0
-                        )))
-                    })?;
+                    .ok_or_else(|| ReportFailure::UnknownFlow(watch.flow_id.clone()))?;
                 match watch.emit(&self.translator) {
                     RolloutReading_Data::Read(read) => Ok(Outcome::Read(EventBatch {
-                        session: record.session,
+                        session_id: record.session_id,
                         flow_id: watch.flow_id.clone(),
                         observation_vector: read.observation_vector,
                         rollout_option: Some(Rollout::Watched(Watch {
@@ -190,19 +186,22 @@ where
                             byte_offset: read.byte_offset,
                         })),
                     })),
-                    RolloutReading_Data::Unreadable(diagnostic) => {
-                        Err(ReportFailure::Unrecorded(diagnostic))
-                    }
+                    RolloutReading_Data::Unreadable(diagnostic) => Err(ReportFailure::Unreadable(
+                        RolloutFailure::Unread(diagnostic),
+                    )),
                     RolloutReading_Data::LaneFailed(lane_failure) => {
                         Err(ReportFailure::LaneFailed(lane_failure))
                     }
                 }
             }
             Operation::Discovering(path) => {
-                let records = self.store.recall_all().map_err(ReportFailure::Unrecorded)?;
+                let records = self
+                    .store
+                    .recall_all()
+                    .map_err(Diagnostic::report_failure)?;
                 let attached = |record: SessionRecord| {
                     Outcome::Discovered(Some(EventBatch {
-                        session: record.session,
+                        session_id: record.session_id,
                         flow_id: record.observed.flow_id.clone(),
                         observation_vector: vec![],
                         rollout_option: Some(Rollout::Watched(Watch {
@@ -225,7 +224,7 @@ where
                     RolloutIdentity_Data::Identified(session) => Ok(records
                         .into_iter()
                         .find(|record| {
-                            record.session == session && record.rollout == Rollout::Unlocated
+                            record.session_id == session && record.rollout == Rollout::Unlocated
                         })
                         .map_or(Outcome::Discovered(None), attached)),
                     RolloutIdentity_Data::Unidentified => Ok(Outcome::Discovered(None)),
@@ -238,20 +237,32 @@ where
     }
 }
 
+/// A failure as the caller of a report is told it.
+pub trait ReportFailing {
+    fn report_failure(self) -> ReportFailure;
+}
+
+/// The Memory's own text, of a read or a commit it could not make.
+impl ReportFailing for Diagnostic {
+    fn report_failure(self) -> ReportFailure {
+        ReportFailure::Unrecorded(MemoryFault::EngineFailed(self))
+    }
+}
+
 /// A fold refused for a session never registered is told as such; any
-/// other refusal is a Memory that could not be recorded.
-impl From<FoldRefusal> for ReportFailure {
-    fn from(refusal: FoldRefusal) -> Self {
-        match refusal {
+/// other refusal is told as the fold refused it.
+impl ReportFailing for FoldRefusal {
+    fn report_failure(self) -> ReportFailure {
+        match self {
             FoldRefusal::Unregistered(session) => ReportFailure::Unregistered(session),
-            refusal => ReportFailure::Unrecorded(Diagnostic(format!("{refusal:?}"))),
+            refusal => ReportFailure::FoldRefused(refusal),
         }
     }
 }
 
 impl<Translator> Performing for HarnessNexus<Translator>
 where
-    Session: Emittable<Translator, Outcome = RolloutFinding_Data>,
+    SessionId: Emittable<Translator, Outcome = RolloutFinding_Data>,
     ClaimIdentity_Data: Emittable<Translator, Outcome = IdentityClaim_Data>,
     Watch: Emittable<Translator, Outcome = RolloutReading_Data>,
     FilePath: Emittable<Translator, Outcome = RolloutIdentity_Data>,
@@ -282,9 +293,12 @@ where
             let record = self
                 .store
                 .recall(batch.session())
-                .map_err(ReportFailure::Unrecorded)?;
-            let plan = batch.fold(record)?;
-            let changes = self.store.commit(plan).map_err(ReportFailure::Unrecorded)?;
+                .map_err(Diagnostic::report_failure)?;
+            let plan = batch.fold(record).map_err(FoldRefusal::report_failure)?;
+            let changes = self
+                .store
+                .commit(plan)
+                .map_err(Diagnostic::report_failure)?;
             self.publish(changes.clone());
             (
                 Performed {
@@ -331,7 +345,7 @@ impl<Translator> Observing for HarnessNexus<Translator> {
         let capacity = self
             .store
             .configuration()
-            .map_err(ReportFailure::Unrecorded)?
+            .map_err(Diagnostic::report_failure)?
             .capacity_option
             .ok_or(ReportFailure::Unconfigured)?;
         let mut publisher = self.observations.locked();
@@ -339,7 +353,7 @@ impl<Translator> Observing for HarnessNexus<Translator> {
             let state = Observations(
                 self.store
                     .recall_all()
-                    .map_err(ReportFailure::Unrecorded)?
+                    .map_err(Diagnostic::report_failure)?
                     .into_iter()
                     .map(|record| record.observed)
                     .collect(),
@@ -355,7 +369,7 @@ impl<Translator> Observing for HarnessNexus<Translator> {
 
 impl<Translator> signal_codex_harness_nexus::Answering for HarnessNexus<Translator>
 where
-    Session: Emittable<Translator, Outcome = RolloutFinding_Data>,
+    SessionId: Emittable<Translator, Outcome = RolloutFinding_Data>,
     ClaimIdentity_Data: Emittable<Translator, Outcome = IdentityClaim_Data>,
     Watch: Emittable<Translator, Outcome = RolloutReading_Data>,
     FilePath: Emittable<Translator, Outcome = RolloutIdentity_Data>,

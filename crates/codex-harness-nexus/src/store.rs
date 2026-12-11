@@ -25,7 +25,7 @@ const CONFIGURATION_KEY: &str = "configuration";
 
 impl EngineRecord for SessionRecord {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(self.session.0.clone())
+        RecordKey::new(self.session_id.0.clone())
     }
 }
 

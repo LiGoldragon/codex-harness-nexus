@@ -23,7 +23,7 @@ pub struct Performed {
 }
 #[rustfmt::skip]
 pub trait Sessional {
-    fn session(&self) -> harness::Session;
+    fn session(&self) -> harness::SessionId;
 }
 #[rustfmt::skip]
 pub trait Operable {

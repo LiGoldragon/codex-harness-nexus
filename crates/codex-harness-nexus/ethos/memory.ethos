@@ -1,10 +1,10 @@
 Memory
-[ harness:[ FilePath Session Observed ]
+[ harness:[ FilePath SessionId Observed ]
   flow:[ FlowId ]
   signal_codex_harness_nexus:[ ByteOffset ParseFailure ]
   meta_signal_codex_harness_nexus:Configuration ]
 [ Watch.{ FlowId FilePath ByteOffset }
   Rollout.[ Watched.Watch Pending.FilePath Unlocated ]
-  SessionRecord.{ Session Observed Rollout }
+  SessionRecord.{ SessionId Observed Rollout }
   MalformedRecord.{ FlowId ByteOffset ParseFailure }
   StoredConfiguration.{ Configuration } ]

@@ -23,7 +23,7 @@ use crate::diagnosing::Diagnosing as _;
 use crate::generated::memory::Rollout;
 use crate::generated::operation::Operation;
 use crate::generated::runtime::{Remembering, Waking};
-use crate::nexus::{HarnessNexus, Locking as _};
+use crate::nexus::{HarnessNexus, Locking as _, ReportFailing as _};
 
 /// One word of the kernel, stamped with the generation of the watch that
 /// heard it, so a word from a watch since replaced is let go.
@@ -443,7 +443,7 @@ impl<Translator> Waking for HarnessNexus<Translator> {
         Ok(self
             .store
             .recall_all()
-            .map_err(ReportFailure::Unrecorded)?
+            .map_err(Diagnostic::report_failure)?
             .into_iter()
             .filter_map(|record| match record.rollout {
                 Rollout::Watched(watch) => Some(Operation::Reading(watch)),
@@ -458,7 +458,10 @@ impl<Translator> Waking for HarnessNexus<Translator> {
     /// A written file that a session watches is read; any other is
     /// discovered, which attaches it only to a session that waits for it.
     fn woken(&self, written: Vec<FilePath>) -> Result<Vec<Operation>, ReportFailure> {
-        let records = self.store.recall_all().map_err(ReportFailure::Unrecorded)?;
+        let records = self
+            .store
+            .recall_all()
+            .map_err(Diagnostic::report_failure)?;
         let mut operations: Vec<Operation> = vec![];
         for path in written {
             let operation = records

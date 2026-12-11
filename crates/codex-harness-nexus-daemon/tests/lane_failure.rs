@@ -21,7 +21,7 @@ use codex_harness_nexus::{
 };
 use codex_harness_nexus_daemon::PairedTranslator;
 use flow::FlowId;
-use harness::{FilePath, Session};
+use harness::{FilePath, SessionId};
 use meta_signal_codex_harness_nexus as meta;
 use nexus_exchange::lane::{Frame, Kind, Lane, LaneReading as _, LaneWriting as _};
 use nexus_exchange::{
@@ -172,7 +172,7 @@ trait Fixture {
     fn fixture() -> Self;
 }
 
-impl Fixture for Session {
+impl Fixture for SessionId {
     fn fixture() -> Self {
         Self("01a1e4cb-c2d2-7d91-86ea-0b4c85ce34be".into())
     }
@@ -181,7 +181,7 @@ impl Fixture for Session {
 impl Fixture for ClaimIdentity_Data {
     fn fixture() -> Self {
         Self {
-            session: Session::fixture(),
+            session_id: SessionId::fixture(),
             flows_root: FlowsRoot("/flows".into()),
             identity_producer: IdentityProducer("/flow-id".into()),
         }
@@ -193,7 +193,7 @@ fn a_translator_not_reached_is_an_unsubmitted_lane_and_never_a_rollout_unfound()
     let lanes = Lanes::made("unreached");
     let translator = lanes.unreached();
     assert!(matches!(
-        Session::fixture().emit(&translator),
+        SessionId::fixture().emit(&translator),
         RolloutFinding_Data::LaneFailed(LaneFailure::Unsubmitted(_))
     ));
     assert!(matches!(
@@ -240,7 +240,7 @@ fn a_translator_closing_unanswered_or_answering_another_emission_leaves_it_unans
         "misanswering.sock",
         vec![Some(Frame::frame(Kind::Answered, other.bytes().to_vec()))],
     );
-    let finding = Session::fixture().emit(&misanswering);
+    let finding = SessionId::fixture().emit(&misanswering);
     answering.join().expect("the misanswering translator");
     assert!(matches!(
         finding,
@@ -253,7 +253,7 @@ fn a_new_session_whose_identity_claim_lane_failed_is_refused_lane_failed_and_nev
     let lanes = Lanes::made("refused");
     let nexus = lanes.configured(lanes.unreached());
     let refused = nexus.report(&Hook::SessionStart(SessionStart_Data {
-        session: Session::fixture(),
+        session_id: SessionId::fixture(),
         file_path_option: None,
     }));
     assert!(
@@ -266,7 +266,10 @@ fn a_new_session_whose_identity_claim_lane_failed_is_refused_lane_failed_and_nev
         "a new session needs its identity, so the lane's failure refuses it: {refused:?}"
     );
     assert_eq!(
-        nexus.store.recall(Session::fixture()).expect("the Memory"),
+        nexus
+            .store
+            .recall(SessionId::fixture())
+            .expect("the Memory"),
         None,
         "nothing is recorded"
     );
@@ -288,7 +291,7 @@ fn a_session_start_whose_rollout_lookup_lane_failed_is_recorded_unlocated_and_an
     );
     let nexus = lanes.configured(translator);
     let reported = nexus.report(&Hook::SessionStart(SessionStart_Data {
-        session: Session::fixture(),
+        session_id: SessionId::fixture(),
         file_path_option: None,
     }));
     answering.join().expect("the claiming translator");
@@ -301,7 +304,7 @@ fn a_session_start_whose_rollout_lookup_lane_failed_is_recorded_unlocated_and_an
     );
     let record = nexus
         .store
-        .recall(Session::fixture())
+        .recall(SessionId::fixture())
         .expect("the Memory")
         .expect("the session is recorded whatever the lane does");
     assert_eq!(record.observed.flow_id, FlowId("4c85ce".into()));

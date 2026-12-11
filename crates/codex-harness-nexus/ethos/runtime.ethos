@@ -2,7 +2,7 @@ Library
 [ operation:[ Operation Outcome EventBatch ]
   folding:FoldPlan
   memory:SessionRecord
-  harness:[ Session FilePath ]
+  harness:[ SessionId FilePath ]
   nexus_exchange:LaneFailure
   signal_codex_harness_nexus:[ Hook ReportFailure Changed Diagnostic ]
   meta_signal_codex_harness_nexus:[ Set Configuration FlowsRoot IdentityProducer
@@ -10,7 +10,7 @@ Library
 [ ReadyConfiguration.{ FlowsRoot IdentityProducer SessionsDirectories
                        ThreadDatabases Capacity }
   Performed.{ Vector<Changed> Option<LaneFailure> } ]   ; committed; the lane failed only where the effect did not need it
-[ Sessional.[ session.[ Session ] ]
+[ Sessional.[ session.[ SessionId ] ]
   Operable.[ operation.[ Operation ] ]
   Planned.[ plan.[ FoldPlan ] ]
   Settable.[ setting.[ Set ] ]
