@@ -339,19 +339,15 @@ impl ListedHook {
     fn key(&self) -> TrustKey {
         TrustKey(self.key.clone())
     }
-}
 
-/// A hook name as Codex names its event: its first letter lowered.
-trait EventNaming {
-    fn event_name(&self) -> String;
-}
-
-impl EventNaming for str {
-    fn event_name(&self) -> String {
-        let mut letters = self.chars();
+    /// The hook name Codex read the hook under in hooks.json: its event
+    /// with the first letter raised. Codex reads that one spelling alone,
+    /// so a wanted name in any other case is never this hook's.
+    fn hook_name(&self) -> String {
+        let mut letters = self.event_name.chars();
         letters
             .next()
-            .map(|first| first.to_lowercase().chain(letters).collect())
+            .map(|first| first.to_uppercase().chain(letters).collect())
             .unwrap_or_default()
     }
 }
@@ -504,7 +500,7 @@ impl AppServer {
         let ours: Vec<TrustKey> = now.iter().map(|hook| hook.key()).collect();
         let unlisted: Vec<String> = wanted
             .iter()
-            .filter(|name| !now.iter().any(|hook| hook.event_name == name.event_name()))
+            .filter(|name| !now.iter().any(|hook| hook.hook_name() == **name))
             .map(|name| (*name).into())
             .collect();
         let mut edits: Vec<Value> = owed
