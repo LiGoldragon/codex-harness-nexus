@@ -15,5 +15,7 @@ mod waking;
 pub use bootstrap::StandardInputReading;
 pub use codex_harness_nexus::CodexHarness;
 pub use emitting::{Answered, Carrying, PairedTranslator};
-pub use serving::{Bounds, Daemon, DaemonStarting, ListenerFailure, Serving};
+pub use serving::{
+    Bounds, Daemon, DaemonStarting, ListenerFailure, PublicAuthority, PublicGrant, Serving,
+};
 pub use waking::{ReadyOpening, Supervising, WatchFollowing};

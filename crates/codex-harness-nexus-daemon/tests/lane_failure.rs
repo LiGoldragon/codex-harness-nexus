@@ -1,10 +1,11 @@
-//! A failed emission lane reaches the Nexus as the lane's failure, apart
+//! An emission that goes unobserved reaches the Nexus as `Unobserved`, apart
 //! from every answer the translator gives: a translator not reached is
-//! unsubmitted, one that answers with a failure frame has declined, and one
-//! that closes without an answer, or answers another emission, leaves the
-//! emission unanswered. None of them reads as a rollout not found. An
-//! operation whose effect needs the lane is refused as the lane's failure;
-//! one whose effect does not is recorded, and answered with the failure.
+//! unsubmitted, one that answers with a rejection has rejected the emission,
+//! and one that closes without an answer, or answers another emission,
+//! leaves the emission unanswered. None of them reads as a rollout not
+//! found. An operation whose effect needs the outcome is refused as
+//! `Unobserved`; one whose effect does not is recorded, and answered with
+//! it.
 
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -12,12 +13,12 @@ use std::sync::Mutex;
 use std::thread::JoinHandle;
 
 use codex_harness_nexus::emission::{
-    ClaimIdentity_Data, Emittable as _, FlowsRoot, IdentityClaim_Data, IdentityProducer, Outcome,
-    RolloutFinding_Data, RolloutIdentity_Data,
+    ClaimIdentity_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer, Outcome,
+    RolloutIdentity_Data,
 };
 use codex_harness_nexus::{
-    Channelled as _, HarnessNexus, Opening as _, Operation, Remembering as _, Rollout,
-    SessionsWatch, Store, Waking as _,
+    Carried as _, Channelled as _, HarnessNexus, Opening as _, Operation, Remembering as _,
+    Rollout, SessionsWatch, Store, Waking as _,
 };
 use codex_harness_nexus_daemon::PairedTranslator;
 use flow::FlowId;
@@ -25,10 +26,10 @@ use harness::{FilePath, SessionId};
 use meta_signal_codex_harness_nexus as meta;
 use nexus_exchange::lane::{Frame, Kind, Lane, LaneReading as _, LaneWriting as _};
 use nexus_exchange::{
-    Admission, FrameCapacityBytes, FrameDeadlineMilliseconds, LaneFailure, LaneFault,
-    RetryDelayMilliseconds, ValidAdmission,
+    Admission, FrameCapacityBytes, FrameDeadlineMilliseconds, RetryDelayMilliseconds,
+    ValidAdmission,
 };
-use nexus_serving::EmissionLane;
+use nexus_serving::{EmissionLane, Rejection, Unobserved};
 use signal::{ByteViewable as _, Signalizable as _};
 use signal_codex_harness_nexus::{Answering as _, Hook, Output, ReportFailure, SessionStart_Data};
 
@@ -189,49 +190,41 @@ impl Fixture for ClaimIdentity_Data {
 }
 
 #[test]
-fn a_translator_not_reached_is_an_unsubmitted_lane_and_never_a_rollout_unfound() {
+fn a_translator_not_reached_is_an_unsubmitted_emission_and_never_a_rollout_unfound() {
     let lanes = Lanes::made("unreached");
     let translator = lanes.unreached();
-    assert!(matches!(
-        SessionId::fixture().emit(&translator),
-        RolloutFinding_Data::LaneFailed(LaneFailure::Unsubmitted(_))
-    ));
-    assert!(matches!(
-        ClaimIdentity_Data::fixture().emit(&translator),
-        IdentityClaim_Data::LaneFailed(LaneFailure::Unsubmitted(_))
-    ));
+    assert_eq!(
+        SessionId::fixture().carried(&translator),
+        Err(Unobserved::Unsubmitted)
+    );
+    assert_eq!(
+        ClaimIdentity_Data::fixture().carried(&translator),
+        Err(Unobserved::Unsubmitted)
+    );
 }
 
 #[test]
-fn a_translator_answering_a_failure_has_declined_the_emission() {
+fn a_translator_answering_a_rejection_has_rejected_the_emission() {
     let lanes = Lanes::made("declined");
+    let rejection = Rejection::Unadmitted
+        .signalize()
+        .expect("the rejection signalized");
     let (translator, answering) = lanes.answering(
         "declining.sock",
-        vec![Some(Frame::frame(
-            Kind::Failed,
-            b"translator is awaiting settings".to_vec(),
-        ))],
+        vec![Some(Frame::frame(Kind::Failed, rejection.bytes().to_vec()))],
     );
-    let identity = FilePath("/sessions/rollout.jsonl".into()).emit(&translator);
+    let identity = FilePath("/sessions/rollout.jsonl".into()).carried(&translator);
     answering.join().expect("the declining translator");
-    assert_eq!(
-        identity,
-        RolloutIdentity_Data::LaneFailed(LaneFailure::Declined(LaneFault(
-            "translator is awaiting settings".into()
-        )))
-    );
+    assert_eq!(identity, Err(Unobserved::Rejected(Rejection::Unadmitted)));
 }
 
 #[test]
 fn a_translator_closing_unanswered_or_answering_another_emission_leaves_it_unanswered() {
     let lanes = Lanes::made("unanswered");
     let (silent, answering) = lanes.answering("silent.sock", vec![None]);
-    let claimed = ClaimIdentity_Data::fixture().emit(&silent);
+    let claimed = ClaimIdentity_Data::fixture().carried(&silent);
     answering.join().expect("the silent translator");
-    assert!(matches!(
-        claimed,
-        IdentityClaim_Data::LaneFailed(LaneFailure::Unanswered(_))
-    ));
+    assert_eq!(claimed, Err(Unobserved::Unanswered));
 
     let other = Outcome::RolloutIdentity(RolloutIdentity_Data::Unidentified)
         .signalize()
@@ -240,16 +233,13 @@ fn a_translator_closing_unanswered_or_answering_another_emission_leaves_it_unans
         "misanswering.sock",
         vec![Some(Frame::frame(Kind::Answered, other.bytes().to_vec()))],
     );
-    let finding = SessionId::fixture().emit(&misanswering);
+    let finding = SessionId::fixture().carried(&misanswering);
     answering.join().expect("the misanswering translator");
-    assert!(matches!(
-        finding,
-        RolloutFinding_Data::LaneFailed(LaneFailure::Unanswered(_))
-    ));
+    assert_eq!(finding, Err(Unobserved::Unanswered));
 }
 
 #[test]
-fn a_new_session_whose_identity_claim_lane_failed_is_refused_lane_failed_and_never_recorded() {
+fn a_new_session_whose_identity_claim_went_unobserved_is_refused_unobserved_and_never_recorded() {
     let lanes = Lanes::made("refused");
     let nexus = lanes.configured(lanes.unreached());
     let refused = nexus.report(&Hook::SessionStart(SessionStart_Data {
@@ -259,11 +249,11 @@ fn a_new_session_whose_identity_claim_lane_failed_is_refused_lane_failed_and_nev
     assert!(
         matches!(
             refused,
-            Err(Output::ReportRefused(ReportFailure::LaneFailed(
-                LaneFailure::Unsubmitted(_)
+            Err(Output::ReportRefused(ReportFailure::Unobserved(
+                Unobserved::Unsubmitted
             )))
         ),
-        "a new session needs its identity, so the lane's failure refuses it: {refused:?}"
+        "a new session needs its identity, so the unobserved emission refuses it: {refused:?}"
     );
     assert_eq!(
         nexus
@@ -276,7 +266,8 @@ fn a_new_session_whose_identity_claim_lane_failed_is_refused_lane_failed_and_nev
 }
 
 #[test]
-fn a_session_start_whose_rollout_lookup_lane_failed_is_recorded_unlocated_and_answered_with_it() {
+fn a_session_start_whose_rollout_lookup_went_unobserved_is_recorded_unlocated_and_answered_with_it()
+{
     let lanes = Lanes::made("unlocated");
     let claimed = Outcome::IdentityClaim(IdentityClaim_Data::Claimed(FlowId("4c85ce".into())))
         .signalize()
@@ -298,15 +289,15 @@ fn a_session_start_whose_rollout_lookup_lane_failed_is_recorded_unlocated_and_an
     assert!(
         matches!(
             reported,
-            Err(Output::ReportedLaneFailed(LaneFailure::Unanswered(_)))
+            Err(Output::ReportedUnobserved(Unobserved::Unanswered))
         ),
-        "the report is answered with the lane's failure: {reported:?}"
+        "the report is answered with the unobserved emission: {reported:?}"
     );
     let record = nexus
         .store
         .recall(SessionId::fixture())
         .expect("the Memory")
-        .expect("the session is recorded whatever the lane does");
+        .expect("the session is recorded whatever the emission does");
     assert_eq!(record.observed.flow_id, FlowId("4c85ce".into()));
     assert_eq!(record.rollout, Rollout::Unlocated);
     // Its rollout is looked at once it is written, as any unlocated one is.

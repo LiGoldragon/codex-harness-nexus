@@ -14,14 +14,16 @@ use signal_codex_harness_nexus::{
     Changed, Diagnostic, FoldRefusal, Hook, MemoryFault, Observation, Observations, Output,
     ReportFailure, RolloutFailure,
 };
+use translator_serving::{DepthLimit, NodeLimit, TextLimits, ValidTextBudget};
 
+use crate::carried::Carried;
 use crate::generated::emission::{
-    ClaimIdentity_Data, Emittable, FlowsRoot, IdentityClaim_Data, IdentityProducer,
-    RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
+    ClaimIdentity_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer, RolloutFinding_Data,
+    RolloutIdentity_Data, RolloutReading_Data,
 };
 use crate::generated::folding::Folding;
 use crate::generated::memory::{Rollout, SessionRecord, Watch};
-use crate::generated::operation::{EventBatch, Operation, Outcome, ReportedLaneFailed_Data};
+use crate::generated::operation::{EventBatch, Operation, Outcome, ReportedUnobserved_Data};
 use crate::generated::runtime::{
     Attempting, NamingPaths, Observing, Operable, Performed, Performing, ReadyConfiguration,
     Readying, Remembering, Sessional,
@@ -86,10 +88,10 @@ impl<Value> Locking<Value> for Mutex<Value> {
 
 impl<Translator> Attempting for HarnessNexus<Translator>
 where
-    SessionId: Emittable<Translator, Outcome = RolloutFinding_Data>,
-    ClaimIdentity_Data: Emittable<Translator, Outcome = IdentityClaim_Data>,
-    Watch: Emittable<Translator, Outcome = RolloutReading_Data>,
-    FilePath: Emittable<Translator, Outcome = RolloutIdentity_Data>,
+    SessionId: Carried<Translator, Outcome = RolloutFinding_Data>,
+    ClaimIdentity_Data: Carried<Translator, Outcome = IdentityClaim_Data>,
+    Watch: Carried<Translator, Outcome = RolloutReading_Data>,
+    FilePath: Carried<Translator, Outcome = RolloutIdentity_Data>,
 {
     fn attempt<N: Operable>(&self, input: N) -> Result<Outcome, ReportFailure> {
         let ready = self
@@ -112,21 +114,19 @@ where
                         flows_root: FlowsRoot(ready.flows_root.0.clone()),
                         identity_producer: IdentityProducer(ready.identity_producer.0.clone()),
                     })
-                    .emit(&self.translator)
+                    .carried(&self.translator)
+                    // A new session's record needs its identity, so an
+                    // emission that goes unobserved here records nothing.
+                    .map_err(ReportFailure::Unobserved)?
                     {
                         IdentityClaim_Data::Claimed(flow_id) => flow_id,
                         IdentityClaim_Data::Unclaimed(failure) => {
                             return Err(ReportFailure::Unidentified(failure));
                         }
-                        // A new session's record needs its identity, so a
-                        // lane that fails here records nothing.
-                        IdentityClaim_Data::LaneFailed(lane_failure) => {
-                            return Err(ReportFailure::LaneFailed(lane_failure));
-                        }
                     },
                     (None, _) => return Err(ReportFailure::Unregistered(session)),
                 };
-                let (rollout_option, lane_failure_option) = match (&hook, &record) {
+                let (rollout_option, unobserved_option) = match (&hook, &record) {
                     // A rollout already watched stays as it is watched.
                     (
                         _,
@@ -137,18 +137,17 @@ where
                     ) => (None, None),
                     (Hook::SessionStart(start), _) => match &start.file_path_option {
                         Some(path) => (Some(Rollout::Pending(path.clone())), None),
-                        None => match session.emit(&self.translator) {
-                            RolloutFinding_Data::Found(path) => {
+                        None => match session.carried(&self.translator) {
+                            Ok(RolloutFinding_Data::Found(path)) => {
                                 (Some(Rollout::Pending(path)), None)
                             }
-                            RolloutFinding_Data::Unfound => (Some(Rollout::Unlocated), None),
-                            // The session is recorded whatever the lane does:
-                            // its rollout stays as the Memory holds it,
-                            // unlocated for a new session, and the watch
-                            // finds it by its first row at its next write.
-                            RolloutFinding_Data::LaneFailed(lane_failure) => {
-                                (None, Some(lane_failure))
-                            }
+                            Ok(RolloutFinding_Data::Unfound) => (Some(Rollout::Unlocated), None),
+                            // The session is recorded whatever happens to
+                            // the emission: its rollout stays as the Memory
+                            // holds it, unlocated for a new session, and the
+                            // watch finds it by its first row at its next
+                            // write.
+                            Err(unobserved) => (None, Some(unobserved)),
                         },
                     },
                     _ => (None, None),
@@ -159,11 +158,11 @@ where
                     observation_vector: hook.events().into_iter().map(Observation::Event).collect(),
                     rollout_option,
                 };
-                Ok(match lane_failure_option {
+                Ok(match unobserved_option {
                     None => Outcome::Reported(event_batch),
-                    Some(lane_failure) => Outcome::ReportedLaneFailed(ReportedLaneFailed_Data {
+                    Some(unobserved) => Outcome::ReportedUnobserved(ReportedUnobserved_Data {
                         event_batch,
-                        lane_failure,
+                        unobserved,
                     }),
                 })
             }
@@ -175,7 +174,10 @@ where
                     .into_iter()
                     .find(|record| record.observed.flow_id == watch.flow_id)
                     .ok_or_else(|| ReportFailure::UnknownFlow(watch.flow_id.clone()))?;
-                match watch.emit(&self.translator) {
+                match watch
+                    .carried(&self.translator)
+                    .map_err(ReportFailure::Unobserved)?
+                {
                     RolloutReading_Data::Read(read) => Ok(Outcome::Read(EventBatch {
                         session_id: record.session_id,
                         flow_id: watch.flow_id.clone(),
@@ -189,9 +191,6 @@ where
                     RolloutReading_Data::Unreadable(diagnostic) => Err(ReportFailure::Unreadable(
                         RolloutFailure::Unread(diagnostic),
                     )),
-                    RolloutReading_Data::LaneFailed(lane_failure) => {
-                        Err(ReportFailure::LaneFailed(lane_failure))
-                    }
                 }
             }
             Operation::Discovering(path) => {
@@ -220,7 +219,10 @@ where
                 }
                 // A path no hook named is identified by its first row, and
                 // attaches only to a known session still unlocated.
-                match path.emit(&self.translator) {
+                match path
+                    .carried(&self.translator)
+                    .map_err(ReportFailure::Unobserved)?
+                {
                     RolloutIdentity_Data::Identified(session) => Ok(records
                         .into_iter()
                         .find(|record| {
@@ -228,9 +230,6 @@ where
                         })
                         .map_or(Outcome::Discovered(None), attached)),
                     RolloutIdentity_Data::Unidentified => Ok(Outcome::Discovered(None)),
-                    RolloutIdentity_Data::LaneFailed(lane_failure) => {
-                        Err(ReportFailure::LaneFailed(lane_failure))
-                    }
                 }
             }
         }
@@ -262,19 +261,19 @@ impl ReportFailing for FoldRefusal {
 
 impl<Translator> Performing for HarnessNexus<Translator>
 where
-    SessionId: Emittable<Translator, Outcome = RolloutFinding_Data>,
-    ClaimIdentity_Data: Emittable<Translator, Outcome = IdentityClaim_Data>,
-    Watch: Emittable<Translator, Outcome = RolloutReading_Data>,
-    FilePath: Emittable<Translator, Outcome = RolloutIdentity_Data>,
+    SessionId: Carried<Translator, Outcome = RolloutFinding_Data>,
+    ClaimIdentity_Data: Carried<Translator, Outcome = IdentityClaim_Data>,
+    Watch: Carried<Translator, Outcome = RolloutReading_Data>,
+    FilePath: Carried<Translator, Outcome = RolloutIdentity_Data>,
 {
     fn perform<N: Operable>(&self, input: N) -> Result<Performed, ReportFailure> {
         let (performed, attached) = {
             let _serial = self.serial.locked();
             // A discovery attaches a rollout; only that is read again at once.
-            let (batch, attached, lane_failure_option) = match self.attempt(input)? {
+            let (batch, attached, unobserved_option) = match self.attempt(input)? {
                 Outcome::Reported(batch) | Outcome::Read(batch) => (batch, None, None),
-                Outcome::ReportedLaneFailed(reported) => {
-                    (reported.event_batch, None, Some(reported.lane_failure))
+                Outcome::ReportedUnobserved(reported) => {
+                    (reported.event_batch, None, Some(reported.unobserved))
                 }
                 Outcome::Discovered(Some(batch)) => {
                     let attached = match &batch.rollout_option {
@@ -286,7 +285,7 @@ where
                 Outcome::Discovered(None) => {
                     return Ok(Performed {
                         changed_vector: vec![],
-                        lane_failure_option: None,
+                        unobserved_option: None,
                     });
                 }
             };
@@ -303,22 +302,22 @@ where
             (
                 Performed {
                     changed_vector: changes,
-                    lane_failure_option,
+                    unobserved_option,
                 },
                 attached,
             )
         };
         // A rollout just attached is read at once, from its start. The
-        // attachment needs no lane, so it stays committed when the lane
-        // fails the read, which the rollout's next write tries again.
+        // attachment needs no emission, so it stays committed when the read
+        // goes unobserved, which the rollout's next write tries again.
         match attached {
             Some(watch) => match self.perform(Operation::Reading(watch)) {
                 Ok(read) => Ok(Performed {
                     changed_vector: [performed.changed_vector, read.changed_vector].concat(),
-                    lane_failure_option: performed.lane_failure_option.or(read.lane_failure_option),
+                    unobserved_option: performed.unobserved_option.or(read.unobserved_option),
                 }),
-                Err(ReportFailure::LaneFailed(lane_failure)) => Ok(Performed {
-                    lane_failure_option: Some(lane_failure),
+                Err(ReportFailure::Unobserved(unobserved)) => Ok(Performed {
+                    unobserved_option: Some(unobserved),
                     ..performed
                 }),
                 Err(failure) => Err(failure),
@@ -369,24 +368,24 @@ impl<Translator> Observing for HarnessNexus<Translator> {
 
 impl<Translator> signal_codex_harness_nexus::Answering for HarnessNexus<Translator>
 where
-    SessionId: Emittable<Translator, Outcome = RolloutFinding_Data>,
-    ClaimIdentity_Data: Emittable<Translator, Outcome = IdentityClaim_Data>,
-    Watch: Emittable<Translator, Outcome = RolloutReading_Data>,
-    FilePath: Emittable<Translator, Outcome = RolloutIdentity_Data>,
+    SessionId: Carried<Translator, Outcome = RolloutFinding_Data>,
+    ClaimIdentity_Data: Carried<Translator, Outcome = IdentityClaim_Data>,
+    Watch: Carried<Translator, Outcome = RolloutReading_Data>,
+    FilePath: Carried<Translator, Outcome = RolloutIdentity_Data>,
 {
     /// The contract answers Reported for `Ok`; every other answer is the
-    /// `Err` side, a report recorded though the lane failed where it was
-    /// not needed among them.
+    /// `Err` side, a report recorded though an emission went unobserved
+    /// where its outcome was not needed among them.
     fn report(&self, hook: &Hook) -> Result<(), Output> {
         match self.perform(hook.clone()) {
             Ok(Performed {
-                lane_failure_option: None,
+                unobserved_option: None,
                 ..
             }) => Ok(()),
             Ok(Performed {
-                lane_failure_option: Some(lane_failure),
+                unobserved_option: Some(unobserved),
                 ..
-            }) => Err(Output::ReportedLaneFailed(lane_failure)),
+            }) => Err(Output::ReportedUnobserved(unobserved)),
             Err(failure) => Err(Output::ReportRefused(failure)),
         }
     }
@@ -403,13 +402,22 @@ where
 }
 
 impl<Translator> meta_signal_codex_harness_nexus::Answering for HarnessNexus<Translator> {
-    /// Every setting but the text budget is the Nexus's; the text budget is
-    /// its translator's own, answered there and refused here.
+    /// Every setting is the Nexus's, the text budget among them: a budget
+    /// within Signal's bounds is kept and shown in the readout, and one out of
+    /// them is refused `InvalidTextBudget`. It bounds no parsing: nothing
+    /// reads it yet (the living's xw0p), and ordinary and meta text are read
+    /// within the bootstrap's limits.
     fn configure(&self, set: &Set) -> Result<Set, meta_signal_codex_harness_nexus::Output> {
         use meta_signal_codex_harness_nexus::Output as MetaOutput;
-        if let Set::TextBudget(_) = set {
+        if let Set::TextBudget(budget) = set
+            && ValidTextBudget::try_from(&TextLimits {
+                node_limit: NodeLimit(budget.node_limit.0),
+                depth_limit: DepthLimit(budget.depth_limit.0),
+            })
+            .is_err()
+        {
             return Err(MetaOutput::ConfigureRefused(
-                ConfigurationRefusal::TranslatorSetting,
+                ConfigurationRefusal::InvalidTextBudget(budget.clone()),
             ));
         }
         if let Set::SubscriberCapacity(capacity) = set

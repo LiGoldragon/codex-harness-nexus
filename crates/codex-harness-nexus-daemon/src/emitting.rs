@@ -2,16 +2,16 @@
 //! paired translator process on the emission lane, and its outcome read
 //! back. What the translator does with it is the translator's; the Nexus
 //! knows only the value it sent and the value it was answered with, or that
-//! the lane failed.
+//! the emission went unobserved.
 
-use codex_harness_nexus::Watch;
 use codex_harness_nexus::emission::{
-    ClaimIdentity_Data, Emission, Emittable, IdentityClaim_Data, Outcome, RolloutFinding_Data,
+    ClaimIdentity_Data, Emission, IdentityClaim_Data, Outcome, RolloutFinding_Data,
     RolloutIdentity_Data, RolloutReading_Data,
 };
+use codex_harness_nexus::{Carried, Watch};
 use harness::{FilePath, SessionId};
 use nexus_exchange::ValidAdmission;
-use nexus_serving::{EmissionLane, Emitting as _, LaneFailing, LaneFailure, LaneFault};
+use nexus_serving::{EmissionLane, Emitting as _, Unobserved};
 
 /// The translator process the Nexus is paired with, as the Nexus reaches
 /// it: the emission lane to its public socket, and the admission every
@@ -22,98 +22,91 @@ pub struct PairedTranslator {
 }
 
 /// The outcome one emission is answered with, taken from the outcome the
-/// translator sent, a failed lane among them; any other outcome is handed
-/// back.
-pub trait Answered: LaneFailing + Sized {
-    fn answered(outcome: Outcome) -> Result<Self, Outcome>;
+/// translator sent; the outcome of another emission is no answer to it.
+pub trait Answered: Sized {
+    fn answered(outcome: Outcome) -> Option<Self>;
 }
 
 impl Answered for RolloutFinding_Data {
-    fn answered(outcome: Outcome) -> Result<Self, Outcome> {
+    fn answered(outcome: Outcome) -> Option<Self> {
         match outcome {
-            Outcome::RolloutFinding(finding) => Ok(finding),
-            Outcome::LaneFailed(lane_failure) => Ok(Self::lane_failed(lane_failure)),
-            other => Err(other),
+            Outcome::RolloutFinding(finding) => Some(finding),
+            _ => None,
         }
     }
 }
 
 impl Answered for IdentityClaim_Data {
-    fn answered(outcome: Outcome) -> Result<Self, Outcome> {
+    fn answered(outcome: Outcome) -> Option<Self> {
         match outcome {
-            Outcome::IdentityClaim(claim) => Ok(claim),
-            Outcome::LaneFailed(lane_failure) => Ok(Self::lane_failed(lane_failure)),
-            other => Err(other),
+            Outcome::IdentityClaim(claim) => Some(claim),
+            _ => None,
         }
     }
 }
 
 impl Answered for RolloutReading_Data {
-    fn answered(outcome: Outcome) -> Result<Self, Outcome> {
+    fn answered(outcome: Outcome) -> Option<Self> {
         match outcome {
-            Outcome::RolloutReading(reading) => Ok(reading),
-            Outcome::LaneFailed(lane_failure) => Ok(Self::lane_failed(lane_failure)),
-            other => Err(other),
+            Outcome::RolloutReading(reading) => Some(reading),
+            _ => None,
         }
     }
 }
 
 impl Answered for RolloutIdentity_Data {
-    fn answered(outcome: Outcome) -> Result<Self, Outcome> {
+    fn answered(outcome: Outcome) -> Option<Self> {
         match outcome {
-            Outcome::RolloutIdentity(identity) => Ok(identity),
-            Outcome::LaneFailed(lane_failure) => Ok(Self::lane_failed(lane_failure)),
-            other => Err(other),
+            Outcome::RolloutIdentity(identity) => Some(identity),
+            _ => None,
         }
     }
 }
 
 pub trait Carrying {
-    /// Sends one emission and reads back the outcome it is answered with. A
-    /// lane that fails is the answer's own variant; an outcome of another
-    /// emission is one the emission's answer was never read from, so the
-    /// lane went unanswered.
-    fn carry<Answer: Answered>(&self, emission: Emission) -> Answer;
+    /// Sends one emission and reads back the outcome it is answered with. An
+    /// emission that goes unobserved is the `Unobserved` it went unobserved
+    /// as; an outcome of another emission is one the emission's answer was
+    /// never read from, so the lane went unanswered.
+    fn carry<Answer: Answered>(&self, emission: Emission) -> Result<Answer, Unobserved>;
 }
 
 impl Carrying for PairedTranslator {
-    fn carry<Answer: Answered>(&self, emission: Emission) -> Answer {
+    fn carry<Answer: Answered>(&self, emission: Emission) -> Result<Answer, Unobserved> {
         let ValidAdmission {
             deadline,
             frame_capacity,
             ..
         } = self.admission;
-        let outcome: Outcome = self.lane.emit(&emission, deadline, frame_capacity);
-        Answer::answered(outcome).unwrap_or_else(|other| {
-            Answer::lane_failed(LaneFailure::Unanswered(LaneFault(format!(
-                "{emission:?} answered with {other:?}"
-            ))))
-        })
+        let outcome: Outcome = self
+            .lane
+            .emit::<_, Outcome>(&emission, deadline, frame_capacity)?;
+        Answer::answered(outcome).ok_or(Unobserved::Unanswered)
     }
 }
 
 /// Each emission's outcome is the translator's answer as it came, or the
-/// lane's failure, which the Nexus tells apart from every answer.
-impl Emittable<PairedTranslator> for SessionId {
-    fn emit(&self, translator: &PairedTranslator) -> RolloutFinding_Data {
+/// `Unobserved` the emission went unobserved as.
+impl Carried<PairedTranslator> for SessionId {
+    fn carried(&self, translator: &PairedTranslator) -> Result<RolloutFinding_Data, Unobserved> {
         translator.carry(Emission::FindRollout(self.clone()))
     }
 }
 
-impl Emittable<PairedTranslator> for ClaimIdentity_Data {
-    fn emit(&self, translator: &PairedTranslator) -> IdentityClaim_Data {
+impl Carried<PairedTranslator> for ClaimIdentity_Data {
+    fn carried(&self, translator: &PairedTranslator) -> Result<IdentityClaim_Data, Unobserved> {
         translator.carry(Emission::ClaimIdentity(self.clone()))
     }
 }
 
-impl Emittable<PairedTranslator> for Watch {
-    fn emit(&self, translator: &PairedTranslator) -> RolloutReading_Data {
+impl Carried<PairedTranslator> for Watch {
+    fn carried(&self, translator: &PairedTranslator) -> Result<RolloutReading_Data, Unobserved> {
         translator.carry(Emission::ReadRollout(self.clone()))
     }
 }
 
-impl Emittable<PairedTranslator> for FilePath {
-    fn emit(&self, translator: &PairedTranslator) -> RolloutIdentity_Data {
+impl Carried<PairedTranslator> for FilePath {
+    fn carried(&self, translator: &PairedTranslator) -> Result<RolloutIdentity_Data, Unobserved> {
         translator.carry(Emission::IdentifyRollout(self.clone()))
     }
 }

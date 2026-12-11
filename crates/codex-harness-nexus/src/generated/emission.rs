@@ -2,19 +2,31 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct FlowsRoot(pub String);
+extern crate alloc;
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct IdentityProducer(pub String);
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct FlowsRoot(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct IdentityProducer(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct ClaimIdentity_Data {
     pub session_id: harness::SessionId,
     pub flows_root: FlowsRoot,
@@ -22,61 +34,77 @@ pub struct ClaimIdentity_Data {
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Emission {
     FindRollout(harness::SessionId),
     ClaimIdentity(ClaimIdentity_Data),
-    ReadRollout(memory::Watch),
+    ReadRollout(super::memory::Watch),
     IdentifyRollout(harness::FilePath),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum RolloutFinding_Data {
     Found(harness::FilePath),
     Unfound,
-    LaneFailed(nexus_exchange::LaneFailure),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum IdentityClaim_Data {
     Claimed(flow::FlowId),
     Unclaimed(signal_codex_harness_nexus::IdentityFailure),
-    LaneFailed(nexus_exchange::LaneFailure),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct RolloutReading_Data_Read_Data {
-    pub observation_vector: std::vec::Vec<signal_codex_harness_nexus::Observation>,
+    pub observation_vector: alloc::vec::Vec<signal_codex_harness_nexus::Observation>,
     pub byte_offset: signal_codex_harness_nexus::ByteOffset,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum RolloutReading_Data {
     Read(RolloutReading_Data_Read_Data),
     Unreadable(signal_codex_harness_nexus::Diagnostic),
-    LaneFailed(nexus_exchange::LaneFailure),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum RolloutIdentity_Data {
     Identified(harness::SessionId),
     Unidentified,
-    LaneFailed(nexus_exchange::LaneFailure),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Outcome {
     RolloutFinding(RolloutFinding_Data),
     IdentityClaim(IdentityClaim_Data),
     RolloutReading(RolloutReading_Data),
     RolloutIdentity(RolloutIdentity_Data),
-    LaneFailed(nexus_exchange::LaneFailure),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -95,7 +123,7 @@ impl Emitted for ClaimIdentity_Data {
     type Outcome = IdentityClaim_Data;
 }
 #[rustfmt::skip]
-impl Emitted for memory::Watch {
+impl Emitted for super::memory::Watch {
     type Outcome = RolloutReading_Data;
 }
 #[rustfmt::skip]

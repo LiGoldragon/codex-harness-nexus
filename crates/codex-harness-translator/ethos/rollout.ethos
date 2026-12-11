@@ -1,6 +1,6 @@
 Library
-[ harness:[ Tokens Response Observable ]
-  signal_codex_harness_nexus:ParseFailure ]
+[ :harness:[ Tokens Response Observable ]
+  :signal_codex_harness_nexus:ParseFailure ]
 [ RowText.String
   Row.[ TaskStarted
         TokenCount.Option<Tokens>

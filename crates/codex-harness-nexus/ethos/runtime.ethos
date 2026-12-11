@@ -2,29 +2,29 @@ Library
 [ operation:[ Operation Outcome EventBatch ]
   folding:FoldPlan
   memory:SessionRecord
-  harness:[ SessionId FilePath ]
-  nexus_exchange:LaneFailure
-  signal_codex_harness_nexus:[ Hook ReportFailure Changed Diagnostic ]
-  meta_signal_codex_harness_nexus:[ Set Configuration FlowsRoot IdentityProducer
+  :harness:[ SessionId FilePath ]
+  :nexus:Unobserved
+  :signal_codex_harness_nexus:[ Hook ReportFailure Changed Diagnostic ]
+  :meta_signal_codex_harness_nexus:[ Set Configuration FlowsRoot IdentityProducer
                                     SessionsDirectories ThreadDatabases Capacity ] ]
 [ ReadyConfiguration.{ FlowsRoot IdentityProducer SessionsDirectories
                        ThreadDatabases Capacity }
-  Performed.{ Vector<Changed> Option<LaneFailure> } ]   ; committed; the lane failed only where the effect did not need it
+  Performed.{ ⟦ Changed ⟧ Option<Unobserved> } ]   ; committed; it went unobserved only where the effect did not need it
 [ Sessional.[ session.[ SessionId ] ]
   Operable.[ operation.[ Operation ] ]
   Planned.[ plan.[ FoldPlan ] ]
   Settable.[ setting.[ Set ] ]
   Readying.[ ready.[ Option<ReadyConfiguration> ] ]
-  NamingPaths.[ paths.[ Vector<FilePath> ] ]
-  Observing.[ publish.{ [ Vector<Changed> ] [] }
+  NamingPaths.[ paths.[ ⟦ FilePath ⟧ ] ]
+  Observing.[ publish.{ [ ⟦ Changed ⟧ ] [] }
               prepare.[ Result<Capacity ReportFailure> ] ]
   Attempting.[ attempt.{ [ Operable ] [ Result<Outcome ReportFailure> ] } ]
   Performing.[ perform.{ [ Operable ] [ Result<Performed ReportFailure> ] } ]
-  Waking.[ startup.[ Result<Vector<Operation> ReportFailure> ]
-           woken.{ [ Vector<FilePath> ] [ Result<Vector<Operation> ReportFailure> ] } ]
+  Waking.[ startup.[ Result<⟦ Operation ⟧ ReportFailure> ]
+           woken.{ [ ⟦ FilePath ⟧ ] [ Result<⟦ Operation ⟧ ReportFailure> ] } ]
   Remembering.[ recall.{ [ Sessional ] [ Result<Option<SessionRecord> Diagnostic> ] }
-                recall_all.[ Result<Vector<SessionRecord> Diagnostic> ]
-                commit.{ [ Planned ] [ Result<Vector<Changed> Diagnostic> ] }
+                recall_all.[ Result<⟦ SessionRecord ⟧ Diagnostic> ]
+                commit.{ [ Planned ] [ Result<⟦ Changed ⟧ Diagnostic> ] }
                 configuration.[ Result<Configuration Diagnostic> ]
                 configure.{ [ Settable ] [ Result<Configuration Diagnostic> ] } ] ]
 [ Operation.[ Operable ]

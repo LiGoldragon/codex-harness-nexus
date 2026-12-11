@@ -3,21 +3,21 @@ members = ["crates/codex-harness-nexus", "crates/codex-harness-translator", "cra
 resolver = "2"
 
 [workspace.dependencies]
-harness = { package = "harness-nexus-library", git = "https://github.com/LiGoldragon/harness-nexus-library", rev = "a71ae5294b05a7ff846f88af7024fae52c15b483", default-features = false }
-flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "062ef9e1", default-features = false }
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "4f5cbb9", default-features = false }
-signal-codex-harness-nexus = { git = "https://github.com/LiGoldragon/signal-codex-harness-nexus", rev = "3ac620dc4e2fdf2220b61e486e43d32c2fc0a807", default-features = false }
-meta-signal-codex-harness-nexus = { git = "https://github.com/LiGoldragon/meta-signal-codex-harness-nexus", rev = "ef2a5bcaf2b93fa02ea6a70920cc81626d9c746e", default-features = false }
-nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "d020a62", default-features = false }
-nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "a4bc0113c10c34ec9d92cde2d650eca9324144db", default-features = false }
-nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "a4bc0113c10c34ec9d92cde2d650eca9324144db", default-features = false }
-shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "29601a3", default-features = false, features = ["unix"] }
-translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "2739d586e1455a001661fc85a8a61b6219aa99df", default-features = false }
-translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "2739d586e1455a001661fc85a8a61b6219aa99df", default-features = false }
+harness = { package = "harness-nexus-library", git = "https://github.com/LiGoldragon/harness-nexus-library", rev = "0354a2e4de18d9833d9daceec87fdf72e43cd46b", default-features = false }
+flow = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd", default-features = false }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
+signal-codex-harness-nexus = { git = "https://github.com/LiGoldragon/signal-codex-harness-nexus", rev = "aad47db1e15fea4c3182cbb23721fa7065940c29", default-features = false }
+meta-signal-codex-harness-nexus = { git = "https://github.com/LiGoldragon/meta-signal-codex-harness-nexus", rev = "063bf5ce57aff880db50e22ca0c6b9097c6273dc", default-features = false }
+nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "b2f872e57ee40cce5c94c30b157fb161fff2140c", default-features = false }
+nexus-exchange = { git = "https://github.com/LiGoldragon/nexus", rev = "b2f872e57ee40cce5c94c30b157fb161fff2140c", default-features = false }
+nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "b2f872e57ee40cce5c94c30b157fb161fff2140c", default-features = false }
+shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "6b01be2eb78e46729713402af86c01f79ad037b5", default-features = false, features = ["unix"] }
+translator-client = { git = "https://github.com/LiGoldragon/translator", rev = "ac9fc9bfb73a2e281adb31ab563632f7391068d7", default-features = false }
+translator-serving = { git = "https://github.com/LiGoldragon/translator", rev = "ac9fc9bfb73a2e281adb31ab563632f7391068d7", default-features = false }
 memory-engine = { git = "https://github.com/LiGoldragon/memory-engine", rev = "3261088" }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526" }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598" }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c" }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3" }
 serde_json = "1"
 notify = "8.2.0"
 nix = { version = "0.30", features = ["fs", "poll", "user"] }

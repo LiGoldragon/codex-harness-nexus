@@ -1,14 +1,16 @@
-Operation
+Library
 [ :signal_codex_harness_nexus:[ Hook Observation ]
   :harness:[ SessionId FilePath ]
-  :memory:[ Watch Rollout ]
+  memory:[ Watch Rollout ]
   :flow:FlowId
-  :nexus_exchange:LaneFailure ]
-[ Reporting.Hook
-  Reading.Watch
-  Discovering.FilePath ]
-[ Reported.EventBatch
-  Read.EventBatch
-  Discovered.Option<EventBatch>
-  ReportedLaneFailed.{ EventBatch LaneFailure } ]   ; reported; its rollout's lookup failed on the lane
-[ EventBatch.{ SessionId FlowId Vector<Observation> Option<Rollout> } ]
+  :nexus:Unobserved ]
+[ EventBatch.{ SessionId FlowId ⟦ Observation ⟧ Option<Rollout> }
+  Operation.[ Reporting.Hook
+              Reading.Watch
+              Discovering.FilePath ]
+  Outcome.[ Reported.EventBatch
+            Read.EventBatch
+            Discovered.Option<EventBatch>
+            ReportedUnobserved.{ EventBatch Unobserved } ] ] ; reported; its rollout's lookup went unobserved
+[]
+[]

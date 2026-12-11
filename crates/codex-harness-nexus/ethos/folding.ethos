@@ -1,8 +1,8 @@
 Library
 [ operation:EventBatch
   memory:[ SessionRecord MalformedRecord Rollout ]
-  signal_codex_harness_nexus:[ Changed FoldRefusal ] ]
+  :signal_codex_harness_nexus:[ Changed FoldRefusal ] ]
 [ SessionChange.[ Registered.SessionRecord Updated.SessionRecord ]
-  FoldPlan.{ SessionChange Vector<MalformedRecord> Vector<Changed> } ]
+  FoldPlan.{ SessionChange ⟦ MalformedRecord ⟧ ⟦ Changed ⟧ } ]
 [ Folding.[ fold.{ [ Option<SessionRecord> ] [ Result<FoldPlan FoldRefusal> ] } ] ]
 [ EventBatch.[ Folding ] ]

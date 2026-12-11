@@ -1,18 +1,15 @@
 Emission
-[ harness:[ SessionId FilePath ]
-  flow:[ FlowId ]
+[ :harness:[ SessionId FilePath ]
+  :flow:[ FlowId ]
   memory:Watch
-  nexus_exchange:[ LaneFailure ]
-  signal_codex_harness_nexus:[ IdentityFailure Observation ByteOffset Diagnostic ] ]
+  :signal_codex_harness_nexus:[ IdentityFailure Observation ByteOffset Diagnostic ] ]
 [ FindRollout.SessionId
   ClaimIdentity.{ SessionId FlowsRoot.String IdentityProducer.String }
   ReadRollout.Watch
   IdentifyRollout.FilePath ]
-[ RolloutFinding.[ Found.FilePath Unfound LaneFailed.LaneFailure ]
-  IdentityClaim.[ Claimed.FlowId Unclaimed.IdentityFailure LaneFailed.LaneFailure ]
-  RolloutReading.[ Read.{ Vector<Observation> ByteOffset }
-                   Unreadable.Diagnostic
-                   LaneFailed.LaneFailure ]
-  RolloutIdentity.[ Identified.SessionId Unidentified LaneFailed.LaneFailure ]
-  LaneFailed.LaneFailure ]
+[ RolloutFinding.[ Found.FilePath Unfound ]
+  IdentityClaim.[ Claimed.FlowId Unclaimed.IdentityFailure ]
+  RolloutReading.[ Read.{ ⟦ Observation ⟧ ByteOffset }
+                   Unreadable.Diagnostic ]
+  RolloutIdentity.[ Identified.SessionId Unidentified ] ]
 []

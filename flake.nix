@@ -79,7 +79,7 @@
             fmt = pkgs.runCommand "codex-harness-nexus-fmt" { nativeBuildInputs = [ toolchain ]; } ''
               cd ${./crates}
               rustfmt --edition 2024 --check \
-                codex-harness-nexus/src/{lib,diagnosing,failing,folded,naming,nexus,store,views,watching}.rs \
+                codex-harness-nexus/src/{lib,carried,diagnosing,folded,naming,nexus,store,views,watching}.rs \
                 codex-harness-translator/src/{lib,emitting,rollout,translating}.rs \
                 codex-harness-translator/src/bin/{codex-harness,codex-harness-meta,codex-harness-translator,codex-harness-pair}.rs \
                 codex-harness-nexus-daemon/src/{lib,bootstrap,emitting,main,serving,waking}.rs \
@@ -89,11 +89,16 @@
             generated = pkgs.runCommand "codex-harness-nexus-generated" {
               nativeBuildInputs = [ ethos.packages.${pkgs.stdenv.hostPlatform.system}.ethos-zero ];
             } ''
+              # The generator reads its limits from its configuration.
+              mkdir -p "$PWD/configuration/nexus"
+              echo '{ 4096 4096 4096 }' > "$PWD/configuration/nexus/ethos-zero.datom"
+              export XDG_CONFIG_HOME="$PWD/configuration"
+              core=${./crates/codex-harness-nexus/ethos}
+              ethos-zero "Generate.{ [ $core/emission.ethos $core/folding.ethos $core/memory.ethos $core/operation.ethos $core/runtime.ethos ] $PWD/generated }"
               for file in emission folding memory operation runtime; do
-                ethos-zero "Generate.{ ${./crates/codex-harness-nexus/ethos}/$file.ethos $PWD/generated }"
                 diff -u ${./crates/codex-harness-nexus/src/generated}/$file.rs generated/$file.rs
               done
-              ethos-zero "Generate.{ ${./crates/codex-harness-translator/ethos}/rollout.ethos $PWD/generated }"
+              ethos-zero "Generate.{ [ ${./crates/codex-harness-translator/ethos}/rollout.ethos ] $PWD/generated }"
               diff -u ${./crates/codex-harness-translator/src/generated}/rollout.rs generated/rollout.rs
               touch "$out"
             '';

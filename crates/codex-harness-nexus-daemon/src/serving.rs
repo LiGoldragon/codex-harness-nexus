@@ -20,7 +20,9 @@ use nexus_serving::{
 use shared_translator::placement::Place;
 use shared_translator::{Caller, PeerIdentity};
 use signal::{Frame, FrameCapacity};
-use signal_codex_harness_nexus::{Answer, Answerable as _, Changed, Input, Observations, Output};
+use signal_codex_harness_nexus::{
+    Answer, Answerable as _, Changed, Input, Observations, Output, ReportFailure,
+};
 
 use crate::emitting::PairedTranslator;
 use crate::waking::{ReadyOpening as _, WatchFollowing as _};
@@ -137,7 +139,7 @@ impl DaemonStarting for Daemon {
         self.follow_watch();
         self.open()?;
         let (failed, failure) = mpsc::channel();
-        // The meta socket admits the paired translator alone; each of its
+        // The meta socket serves every connection; each of its
         // connections is served on the runtime, side by side, so a
         // Configure is answered while a Subscribe stays open.
         let meta = Arc::new(self.clone());
@@ -158,8 +160,10 @@ impl DaemonStarting for Daemon {
             };
             let _ = meta_failed.send(ListenerFailure::Meta(error));
         });
-        // The public socket admits the translator alone, whose authority is
-        // the unit this Nexus's PeerAdmitting names.
+        // The public socket serves the paired translator alone: the serving
+        // tells each connection's peer by its pidfd and hands this Nexus the
+        // authority its PeerAdmitting names for it, and a direct caller's is
+        // refused when it asks.
         let public = self;
         std::thread::spawn(move || {
             let error = loop {
@@ -167,7 +171,7 @@ impl DaemonStarting for Daemon {
                     Ok(accepted) => {
                         runtime.spawn(PublicConnection::<Daemon>::serve(
                             accepted.stream,
-                            (),
+                            accepted.authority,
                             public.clone(),
                             Arc::clone(&public.serving.bounds),
                         ));
@@ -183,13 +187,12 @@ impl DaemonStarting for Daemon {
 
 /// The meta socket: Configure sets one value, and a value that makes the
 /// configuration ready, or moves the sessions directories, opens what
-/// follows from it; the text budget is the translator's, which answers it
-/// itself, so one sent here is refused. Subscribe opens on the readout, the
+/// follows from it; the text budget is kept and read out like every other
+/// setting, though it bounds no parsing yet. Subscribe opens on the readout, the
 /// configuration as the Nexus holds it and the sessions directories it
 /// awaits, and stays open, carrying each value set and each change in what
 /// is awaited; it needs the subscriber capacity, and before it is set is
-/// refused CapacityUnset. The text budget is the translator's, which writes
-/// it into the readout and carries its own changes into the subscription.
+/// refused CapacityUnset.
 impl MetaAnswering for Daemon {
     type Component = CodexHarness;
     type Query = meta::Input;
@@ -221,16 +224,37 @@ impl MetaAnswering for Daemon {
     }
 }
 
-/// The public socket admits its paired translator alone: every caller of
-/// this Nexus speaks text through it.
+/// Who a public connection was admitted as: the paired translator, through
+/// which every caller of this Nexus speaks text, or a caller that reached the
+/// socket directly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PublicAuthority {
+    Translator,
+    Direct,
+}
+
+/// The serving tells the paired translator's connection from every other, and
+/// this Nexus gives a direct caller an authority that reports nothing: report
+/// authority is the paired translator's.
 impl PeerAdmitting for Daemon {
-    type Authority = ();
+    type Authority = PublicAuthority;
 
-    fn translator() {}
-
-    fn peer(&self, _caller: &Caller) -> Option<()> {
-        None
+    fn translator() -> PublicAuthority {
+        PublicAuthority::Translator
     }
+
+    fn peer(&self, _caller: &Caller) -> PublicAuthority {
+        PublicAuthority::Direct
+    }
+}
+
+/// Who one exchange is answered for: the paired translator, whose query is
+/// attempted, or a direct caller, which is told it is unbound and gains no
+/// attempt and no subscription.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PublicGrant {
+    Translator,
+    Unbound,
 }
 
 impl PublicServing for Daemon {
@@ -241,32 +265,49 @@ impl PublicServing for Daemon {
     type State = Observations;
     type Change = Changed;
     type Configuration = Bounds;
-    type Authority = ();
-    type Grant = ();
+    type Authority = PublicAuthority;
+    type Grant = PublicGrant;
     type Input = Input;
 
     fn configuration(&self) -> Option<Arc<Bounds>> {
         Some(Arc::clone(&self.serving.bounds))
     }
 
-    fn admitted(&self, _authority: &(), _caller: &Caller, query: Input) -> Option<((), Input)> {
-        Some(((), query))
+    /// Every exchange is admitted: the paired translator's under its own
+    /// grant, and a direct caller's under the grant that is answered
+    /// `ReportRefused(UnboundPeer)`, whatever it asked, for only the paired
+    /// translator reports.
+    fn admitted(
+        &self,
+        authority: &PublicAuthority,
+        _caller: &Caller,
+        query: Input,
+    ) -> Option<(PublicGrant, Input)> {
+        let grant = match authority {
+            PublicAuthority::Translator => PublicGrant::Translator,
+            PublicAuthority::Direct => PublicGrant::Unbound,
+        };
+        Some((grant, query))
     }
 
     fn answer(
         &self,
-        _grant: (),
+        grant: PublicGrant,
         input: Input,
         _configuration: Arc<Bounds>,
     ) -> Reply<Output, Observations, Changed> {
-        match input.answer(&self.serving.nexus) {
-            Answer::Once(output) => Reply::Once(output),
-            Answer::Subscribed(stream) => Reply::Subscribed(stream),
+        match grant {
+            PublicGrant::Unbound => Reply::Once(Output::ReportRefused(ReportFailure::UnboundPeer)),
+            PublicGrant::Translator => match input.answer(&self.serving.nexus) {
+                Answer::Once(output) => Reply::Once(output),
+                Answer::Subscribed(stream) => Reply::Subscribed(stream),
+            },
         }
     }
 
-    fn carried(&self, _grant: &(), _closing: &Arc<SubscriptionClosing>) -> bool {
-        true
+    /// Only the paired translator's subscription is carried.
+    fn carried(&self, grant: &PublicGrant, _closing: &Arc<SubscriptionClosing>) -> bool {
+        matches!(grant, PublicGrant::Translator)
     }
 
     fn answered(output: Output) -> Output {

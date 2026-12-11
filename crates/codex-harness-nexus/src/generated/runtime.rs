@@ -2,11 +2,17 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
 #[rustfmt::skip]
+extern crate alloc;
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct ReadyConfiguration {
     pub flows_root: meta_signal_codex_harness_nexus::FlowsRoot,
     pub identity_producer: meta_signal_codex_harness_nexus::IdentityProducer,
@@ -16,10 +22,13 @@ pub struct ReadyConfiguration {
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Performed {
-    pub changed_vector: std::vec::Vec<signal_codex_harness_nexus::Changed>,
-    pub lane_failure_option: std::option::Option<nexus_exchange::LaneFailure>,
+    pub changed_vector: alloc::vec::Vec<signal_codex_harness_nexus::Changed>,
+    pub unobserved_option: core::option::Option<nexus::Unobserved>,
 }
 #[rustfmt::skip]
 pub trait Sessional {
@@ -27,11 +36,11 @@ pub trait Sessional {
 }
 #[rustfmt::skip]
 pub trait Operable {
-    fn operation(&self) -> operation::Operation;
+    fn operation(&self) -> super::operation::Operation;
 }
 #[rustfmt::skip]
 pub trait Planned {
-    fn plan(&self) -> folding::FoldPlan;
+    fn plan(&self) -> super::folding::FoldPlan;
 }
 #[rustfmt::skip]
 pub trait Settable {
@@ -39,18 +48,18 @@ pub trait Settable {
 }
 #[rustfmt::skip]
 pub trait Readying {
-    fn ready(&self) -> std::option::Option<ReadyConfiguration>;
+    fn ready(&self) -> core::option::Option<ReadyConfiguration>;
 }
 #[rustfmt::skip]
 pub trait NamingPaths {
-    fn paths(&self) -> std::vec::Vec<harness::FilePath>;
+    fn paths(&self) -> alloc::vec::Vec<harness::FilePath>;
 }
 #[rustfmt::skip]
 pub trait Observing {
-    fn publish(&self, input: std::vec::Vec<signal_codex_harness_nexus::Changed>);
+    fn publish(&self, input: alloc::vec::Vec<signal_codex_harness_nexus::Changed>);
     fn prepare(
         &self,
-    ) -> std::result::Result<
+    ) -> core::result::Result<
         meta_signal_codex_harness_nexus::Capacity,
         signal_codex_harness_nexus::ReportFailure,
     >;
@@ -60,8 +69,8 @@ pub trait Attempting {
     fn attempt<N: Operable>(
         &self,
         input: N,
-    ) -> std::result::Result<
-        operation::Outcome,
+    ) -> core::result::Result<
+        super::operation::Outcome,
         signal_codex_harness_nexus::ReportFailure,
     >;
 }
@@ -70,21 +79,21 @@ pub trait Performing {
     fn perform<N: Operable>(
         &self,
         input: N,
-    ) -> std::result::Result<Performed, signal_codex_harness_nexus::ReportFailure>;
+    ) -> core::result::Result<Performed, signal_codex_harness_nexus::ReportFailure>;
 }
 #[rustfmt::skip]
 pub trait Waking {
     fn startup(
         &self,
-    ) -> std::result::Result<
-        std::vec::Vec<operation::Operation>,
+    ) -> core::result::Result<
+        alloc::vec::Vec<super::operation::Operation>,
         signal_codex_harness_nexus::ReportFailure,
     >;
     fn woken(
         &self,
-        input: std::vec::Vec<harness::FilePath>,
-    ) -> std::result::Result<
-        std::vec::Vec<operation::Operation>,
+        input: alloc::vec::Vec<harness::FilePath>,
+    ) -> core::result::Result<
+        alloc::vec::Vec<super::operation::Operation>,
         signal_codex_harness_nexus::ReportFailure,
     >;
 }
@@ -93,33 +102,33 @@ pub trait Remembering {
     fn recall<N: Sessional>(
         &self,
         input: N,
-    ) -> std::result::Result<
-        std::option::Option<memory::SessionRecord>,
+    ) -> core::result::Result<
+        core::option::Option<super::memory::SessionRecord>,
         signal_codex_harness_nexus::Diagnostic,
     >;
     fn recall_all(
         &self,
-    ) -> std::result::Result<
-        std::vec::Vec<memory::SessionRecord>,
+    ) -> core::result::Result<
+        alloc::vec::Vec<super::memory::SessionRecord>,
         signal_codex_harness_nexus::Diagnostic,
     >;
     fn commit<N: Planned>(
         &self,
         input: N,
-    ) -> std::result::Result<
-        std::vec::Vec<signal_codex_harness_nexus::Changed>,
+    ) -> core::result::Result<
+        alloc::vec::Vec<signal_codex_harness_nexus::Changed>,
         signal_codex_harness_nexus::Diagnostic,
     >;
     fn configuration(
         &self,
-    ) -> std::result::Result<
+    ) -> core::result::Result<
         meta_signal_codex_harness_nexus::Configuration,
         signal_codex_harness_nexus::Diagnostic,
     >;
     fn configure<N: Settable>(
         &self,
         input: N,
-    ) -> std::result::Result<
+    ) -> core::result::Result<
         meta_signal_codex_harness_nexus::Configuration,
         signal_codex_harness_nexus::Diagnostic,
     >;
@@ -127,7 +136,7 @@ pub trait Remembering {
 #[rustfmt::skip]
 const _: () = {
     fn assert_operation_operable<T: Operable>() {}
-    let _ = assert_operation_operable::<operation::Operation>;
+    let _ = assert_operation_operable::<super::operation::Operation>;
 };
 #[rustfmt::skip]
 const _: () = {
@@ -139,12 +148,12 @@ const _: () = {
 #[rustfmt::skip]
 const _: () = {
     fn assert_eventbatch_sessional<T: Sessional>() {}
-    let _ = assert_eventbatch_sessional::<operation::EventBatch>;
+    let _ = assert_eventbatch_sessional::<super::operation::EventBatch>;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_foldplan_planned<T: Planned>() {}
-    let _ = assert_foldplan_planned::<folding::FoldPlan>;
+    let _ = assert_foldplan_planned::<super::folding::FoldPlan>;
 };
 #[rustfmt::skip]
 const _: () = {

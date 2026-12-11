@@ -43,8 +43,8 @@ pub trait WatchFollowing {
 /// What the watch thread asks of the served Nexus.
 pub trait Supervising {
     /// Performs each operation in turn; a refusal is reported and the rest
-    /// go on, and so is a lane that failed where the effect did not need
-    /// it, which was committed.
+    /// go on, and so is an emission that went unobserved where the effect did
+    /// not need it, which was committed.
     fn perform_all(&self, operations: Result<Vec<Operation>, ReportFailure>);
 }
 
@@ -55,13 +55,13 @@ impl Supervising for Serving {
                 for operation in operations {
                     match self.nexus.perform(operation) {
                         Ok(Performed {
-                            lane_failure_option: Some(lane_failure),
+                            unobserved_option: Some(unobserved),
                             ..
                         }) => eprintln!(
-                            "Codex Harness Nexus operation committed; its lane failed: {lane_failure:?}"
+                            "Codex Harness Nexus operation committed; its emission went unobserved: {unobserved:?}"
                         ),
                         Ok(Performed {
-                            lane_failure_option: None,
+                            unobserved_option: None,
                             ..
                         }) => {}
                         Err(failure) => {
