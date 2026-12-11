@@ -48,11 +48,25 @@ pub struct ClaimIdentity_Data {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Install_Data {
+    pub hook_client: meta_signal_codex_harness_nexus::HookClient,
+    pub hooks: meta_signal_codex_harness_nexus::Hooks,
+    pub codex_homes: meta_signal_codex_harness_nexus::CodexHomes,
+    pub codex_executable: meta_signal_codex_harness_nexus::CodexExecutable,
+    pub installed_hooks_option: core::option::Option<super::memory::InstalledHooks>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Emission {
     FindRollout(FindRollout_Data),
     ClaimIdentity(ClaimIdentity_Data),
     ReadRollout(super::memory::Watch),
     IdentifyRollout(harness::FilePath),
+    Install(Install_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -115,6 +129,7 @@ pub enum Outcome {
     IdentityClaim(IdentityClaim_Data),
     RolloutReading(RolloutReading_Data),
     RolloutIdentity(RolloutIdentity_Data),
+    Installing(meta_signal_codex_harness_nexus::Installations),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -139,4 +154,8 @@ impl Emitted for super::memory::Watch {
 #[rustfmt::skip]
 impl Emitted for harness::FilePath {
     type Outcome = RolloutIdentity_Data;
+}
+#[rustfmt::skip]
+impl Emitted for Install_Data {
+    type Outcome = meta_signal_codex_harness_nexus::Installations;
 }

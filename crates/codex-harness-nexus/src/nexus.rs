@@ -7,9 +7,11 @@ use std::sync::{Mutex, MutexGuard};
 
 use harness::{FilePath, Observable};
 use meta_signal_codex_harness_nexus::{
-    Configuration, ConfigurationChange, ConfigurationReadout, ConfigurationRefusal, Set,
+    Configuration, ConfigurationChange, ConfigurationReadout, ConfigurationRefusal,
+    HookConfiguration, Installations, Set,
 };
 use nexus::{Capacity, CapacityRefusal, Publisher, Publishing};
+use signal::Following as _;
 use signal_codex_harness_nexus::{
     Changed, Diagnostic, FoldRefusal, Hook, MemoryFault, Observation, Observations, Output,
     ReportFailure, RolloutFailure,
@@ -19,15 +21,16 @@ use translator_serving::{DepthLimit, NodeLimit, TextLimits, ValidTextBudget};
 use crate::carried::Carried;
 use crate::generated::emission::{
     ClaimIdentity_Data, FindRollout_Data, FlowsRoot, IdentityClaim_Data, IdentityProducer,
-    RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
+    Install_Data, RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
 };
 use crate::generated::folding::Folding;
-use crate::generated::memory::{Rollout, SessionRecord, Watch};
+use crate::generated::memory::{Rollout, SessionRecord, StoredHooks, Watch};
 use crate::generated::operation::{EventBatch, Operation, Outcome, ReportedUnobserved_Data};
 use crate::generated::runtime::{
     Attempting, NamingPaths, Observing, Operable, Performed, Performing, ReadyConfiguration,
     Readying, Remembering, Sessional,
 };
+use crate::installing::{Installing as _, Reaching as _};
 use crate::store::Store;
 use crate::watching::{Replacing as _, SessionsWatch};
 
@@ -58,8 +61,9 @@ impl Readying for Configuration {
     }
 }
 
-/// The configuration as it is read out: what is recorded, and the sessions
-/// directories recorded but not yet there, which the Nexus awaits.
+/// The configuration as it is read out: what is recorded, the hooks and how
+/// they were last installed, and the sessions directories recorded but not
+/// yet there, which the Nexus awaits.
 pub trait ConfigurationReading {
     fn readout(&self) -> Result<ConfigurationReadout, Diagnostic>;
 }
@@ -67,10 +71,61 @@ pub trait ConfigurationReading {
 impl<Translator> ConfigurationReading for HarnessNexus<Translator> {
     fn readout(&self) -> Result<ConfigurationReadout, Diagnostic> {
         let configuration = self.store.configuration()?;
+        let hooks = self.store.hooks()?;
         Ok(ConfigurationReadout {
             configuration,
+            hook_configuration: hooks.hook_configuration,
             awaited_directories: self.sessions_watch.locked().awaited(),
+            installations: hooks.installations,
         })
+    }
+}
+
+/// A hook setting is kept with the hooks, never in the configuration. Once
+/// the hooks name their client, their homes and the Codex that records their
+/// trust, each such setting installs them, and how each home was installed is
+/// kept and published; a home whose trust could not be recorded keeps its
+/// merge and says so. Called with the serial lock held.
+trait HookConfiguring {
+    fn configure_hooks(&self, set: &Set) -> Result<Set, ConfigurationRefusal>;
+}
+
+impl<Translator> HookConfiguring for HarnessNexus<Translator>
+where
+    Install_Data: Carried<Translator, Outcome = Installations>,
+{
+    fn configure_hooks(&self, set: &Set) -> Result<Set, ConfigurationRefusal> {
+        let unrecorded = |diagnostic: Diagnostic| {
+            ConfigurationRefusal::Unrecorded(meta_signal_codex_harness_nexus::Diagnostic(
+                diagnostic.0,
+            ))
+        };
+        let stored = self.store.hooks().map_err(unrecorded)?;
+        let hook_configuration = HookConfiguration::after(stored.hook_configuration, set.clone());
+        let install = hook_configuration.install(stored.installed_hooks_option.clone());
+        let (installed_hooks_option, installations) = match &install {
+            Some(install) => {
+                let installations = install
+                    .carried(&self.translator)
+                    .unwrap_or_else(|unobserved| install.unmerged(&unobserved));
+                (install.after(&installations), installations)
+            }
+            None => (stored.installed_hooks_option, stored.installations),
+        };
+        self.store
+            .keep_hooks(StoredHooks {
+                hook_configuration,
+                installed_hooks_option,
+                installations: installations.clone(),
+            })
+            .map_err(unrecorded)?;
+        if let Some(publisher) = self.configurations.locked().as_ref() {
+            publisher.publish(ConfigurationChange::Set(set.clone()));
+            if install.is_some() {
+                publisher.publish(ConfigurationChange::Installations(installations));
+            }
+        }
+        Ok(set.clone())
     }
 }
 
@@ -406,7 +461,10 @@ where
     }
 }
 
-impl<Translator> meta_signal_codex_harness_nexus::Answering for HarnessNexus<Translator> {
+impl<Translator> meta_signal_codex_harness_nexus::Answering for HarnessNexus<Translator>
+where
+    Install_Data: Carried<Translator, Outcome = Installations>,
+{
     /// Every setting is the Nexus's, the text budget among them: a budget
     /// within Signal's bounds is kept and shown in the readout, and one out of
     /// them is refused `InvalidTextBudget`. It bounds no parsing: nothing
@@ -454,6 +512,16 @@ impl<Translator> meta_signal_codex_harness_nexus::Answering for HarnessNexus<Tra
             if let Some(publisher) = self.configurations.locked().as_mut() {
                 publisher.resize(Capacity(capacity.0)).map_err(refused)?;
             }
+        }
+        if let Set::Hooks(_)
+        | Set::RemoveHook(_)
+        | Set::HookClient(_)
+        | Set::CodexHomes(_)
+        | Set::CodexExecutable(_) = set
+        {
+            return self
+                .configure_hooks(set)
+                .map_err(MetaOutput::ConfigureRefused);
         }
         // Sessions directories are watched before they are kept: one there
         // that cannot be watched is refused whole and never recorded, and
@@ -507,12 +575,19 @@ impl<Translator> meta_signal_codex_harness_nexus::Answering for HarnessNexus<Tra
             .ok_or(MetaOutput::ConfigureRefused(
                 ConfigurationRefusal::CapacityUnset,
             ))?;
+        let hooks = self.store.hooks().map_err(|diagnostic| {
+            MetaOutput::ConfigureRefused(ConfigurationRefusal::Unrecorded(
+                meta_signal_codex_harness_nexus::Diagnostic(diagnostic.0),
+            ))
+        })?;
         let sessions = self.sessions_watch.locked();
         let mut publisher = self.configurations.locked();
         if publisher.is_none() {
             let readout = ConfigurationReadout {
                 configuration,
+                hook_configuration: hooks.hook_configuration,
                 awaited_directories: sessions.awaited(),
+                installations: hooks.installations,
             };
             *publisher = Some(
                 Publisher::create(readout, Capacity(capacity.0)).map_err(|_| {
@@ -539,6 +614,10 @@ impl NamingPaths for Set {
             Set::SessionsDirectories(directories) => directories.0.clone(),
             Set::ThreadDatabases(databases) => databases.0.clone(),
             Set::SubscriberCapacity(_) => vec![],
+            Set::Hooks(_) | Set::RemoveHook(_) => vec![],
+            Set::HookClient(client) => vec![FilePath(client.0.clone())],
+            Set::CodexHomes(homes) => homes.0.clone(),
+            Set::CodexExecutable(codex) => vec![FilePath(codex.0.clone())],
         }
     }
 }

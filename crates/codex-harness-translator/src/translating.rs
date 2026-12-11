@@ -78,6 +78,7 @@ impl EmissionAnswering for CodexHarnessTranslator {
             Emission::ClaimIdentity(claim) => Outcome::IdentityClaim(claim.emit(self)),
             Emission::ReadRollout(watch) => Outcome::RolloutReading(watch.emit(self)),
             Emission::IdentifyRollout(path) => Outcome::RolloutIdentity(path.emit(self)),
+            Emission::Install(install) => Outcome::Installing(install.emit(self)),
         }
     }
 }

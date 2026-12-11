@@ -1,6 +1,6 @@
 //! The Nexus's Memory on memory-engine: one family of sessions, one of the
-//! malformed rows read past, and the configuration, each batch committed
-//! whole or not at all.
+//! malformed rows read past, the configuration, and the hooks with how they
+//! were last installed, each batch committed whole or not at all.
 
 use std::path::Path;
 
@@ -8,20 +8,22 @@ use memory_engine::{
     Engine, EngineOpen, EngineRecord, FamilyName, QueryPlan, RecordKey, SchemaHash, SchemaVersion,
     TableDescriptor, TableName, TableReference,
 };
-use meta_signal_codex_harness_nexus::Configuration;
+use meta_signal_codex_harness_nexus::{Configuration, HookConfiguration, Hooks, Installations};
 use signal::Following;
 use signal_codex_harness_nexus::{Changed, Diagnostic};
 
 use crate::diagnosing::Diagnosing as _;
 use crate::generated::folding::SessionChange;
-use crate::generated::memory::{MalformedRecord, SessionRecord, StoredConfiguration};
-use crate::generated::runtime::{Planned, Remembering, Sessional, Settable};
+use crate::generated::memory::{MalformedRecord, SessionRecord, StoredConfiguration, StoredHooks};
+use crate::generated::runtime::{Keepable, Planned, Remembering, Sessional, Settable};
 
 const SCHEMA_VERSION: SchemaVersion = SchemaVersion::new(1);
 const SESSIONS: TableName = TableName::new("codex_harness_sessions_v1");
 const MALFORMED: TableName = TableName::new("codex_harness_malformed_rows_v1");
 const CONFIGURATION: TableName = TableName::new("codex_harness_configuration_v1");
 const CONFIGURATION_KEY: &str = "configuration";
+const HOOKS: TableName = TableName::new("codex_harness_hooks_v1");
+const HOOKS_KEY: &str = "hooks";
 
 impl EngineRecord for SessionRecord {
     fn record_key(&self) -> RecordKey {
@@ -39,6 +41,19 @@ impl EngineRecord for MalformedRecord {
 impl EngineRecord for StoredConfiguration {
     fn record_key(&self) -> RecordKey {
         RecordKey::new(CONFIGURATION_KEY)
+    }
+}
+
+impl EngineRecord for StoredHooks {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(HOOKS_KEY)
+    }
+}
+
+/// The hooks as they are to be kept, whole.
+impl Keepable for StoredHooks {
+    fn kept(&self) -> StoredHooks {
+        self.clone()
     }
 }
 
@@ -77,12 +92,23 @@ impl Familial for StoredConfiguration {
     }
 }
 
+impl Familial for StoredHooks {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            HOOKS,
+            FamilyName::new("codex-harness-hooks"),
+            SchemaHash::for_label("codex-harness-hooks-v1"),
+        )
+    }
+}
+
 /// The engine and a reference to each family it holds.
 pub struct Store {
     engine: Engine,
     sessions: TableReference<SessionRecord>,
     malformed: TableReference<MalformedRecord>,
     configuration: TableReference<StoredConfiguration>,
+    hooks: TableReference<StoredHooks>,
 }
 
 /// A store is opened at its path, every family declared in the open.
@@ -99,7 +125,8 @@ impl Opening for Store {
             EngineOpen::new(path, SCHEMA_VERSION)
                 .with_family(&SessionRecord::descriptor())
                 .with_family(&MalformedRecord::descriptor())
-                .with_family(&StoredConfiguration::descriptor()),
+                .with_family(&StoredConfiguration::descriptor())
+                .with_family(&StoredHooks::descriptor()),
         )
         .map_err(|error| error.diagnostic())?;
         let sessions = engine
@@ -111,11 +138,15 @@ impl Opening for Store {
         let configuration = engine
             .register_table(StoredConfiguration::descriptor())
             .map_err(|error| error.diagnostic())?;
+        let hooks = engine
+            .register_table(StoredHooks::descriptor())
+            .map_err(|error| error.diagnostic())?;
         Ok(Self {
             engine,
             sessions,
             malformed,
             configuration,
+            hooks,
         })
     }
 }
@@ -207,5 +238,48 @@ impl Remembering for Store {
             .commit_atomic(commit)
             .map_err(|error| error.diagnostic())?;
         Ok(configuration)
+    }
+
+    /// The hooks as kept; a store that has kept none holds no hook, nothing
+    /// set to install them with, and no installation.
+    fn hooks(&self) -> Result<StoredHooks, Diagnostic> {
+        let snapshot = self
+            .engine
+            .match_records(QueryPlan::all(self.hooks))
+            .map_err(|error| error.diagnostic())?;
+        match snapshot.records() {
+            [] => Ok(StoredHooks {
+                hook_configuration: HookConfiguration {
+                    hooks: Hooks(vec![]),
+                    hook_client_option: None,
+                    codex_homes_option: None,
+                    codex_executable_option: None,
+                },
+                installed_hooks_option: None,
+                installations: Installations(vec![]),
+            }),
+            [stored] => Ok(stored.clone()),
+            records => Err(Diagnostic(format!("{} hook records", records.len()))),
+        }
+    }
+
+    fn keep_hooks<N: Keepable>(&self, input: N) -> Result<StoredHooks, Diagnostic> {
+        let present = !self
+            .engine
+            .match_records(QueryPlan::all(self.hooks))
+            .map_err(|error| error.diagnostic())?
+            .records()
+            .is_empty();
+        let stored = input.kept();
+        let commit = self.engine.begin_atomic_commit();
+        let commit = if present {
+            commit.mutate(self.hooks, stored.clone())
+        } else {
+            commit.assert(self.hooks, stored.clone())
+        };
+        self.engine
+            .commit_atomic(commit)
+            .map_err(|error| error.diagnostic())?;
+        Ok(stored)
     }
 }

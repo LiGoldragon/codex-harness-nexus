@@ -1,7 +1,7 @@
 Library
 [ operation:[ Operation Outcome EventBatch ]
   folding:FoldPlan
-  memory:SessionRecord
+  memory:[ SessionRecord StoredHooks ]
   :harness:[ SessionId FilePath ]
   :nexus:Unobserved
   :signal_codex_harness_nexus:[ Hook ReportFailure Changed Diagnostic ]
@@ -13,6 +13,7 @@ Library
 [ Sessional.[ session.[ SessionId ] ]
   Operable.[ operation.[ Operation ] ]
   Planned.[ plan.[ FoldPlan ] ]
+  Keepable.[ kept.[ StoredHooks ] ]
   Settable.[ setting.[ Set ] ]
   Readying.[ ready.[ Option<ReadyConfiguration> ] ]
   NamingPaths.[ paths.[ ⟦ FilePath ⟧ ] ]
@@ -26,10 +27,13 @@ Library
                 recall_all.[ Result<⟦ SessionRecord ⟧ Diagnostic> ]
                 commit.{ [ Planned ] [ Result<⟦ Changed ⟧ Diagnostic> ] }
                 configuration.[ Result<Configuration Diagnostic> ]
-                configure.{ [ Settable ] [ Result<Configuration Diagnostic> ] } ] ]
+                configure.{ [ Settable ] [ Result<Configuration Diagnostic> ] }
+                hooks.[ Result<StoredHooks Diagnostic> ]
+                keep_hooks.{ [ Keepable ] [ Result<StoredHooks Diagnostic> ] } ] ]
 [ Operation.[ Operable ]
   Hook.[ Operable Sessional ]
   EventBatch.[ Sessional ]
   FoldPlan.[ Planned ]
+  StoredHooks.[ Keepable ]
   Set.[ Settable NamingPaths ]
   Configuration.[ Readying ] ]

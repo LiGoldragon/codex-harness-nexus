@@ -6,7 +6,7 @@
   "git+https://github.com/LiGoldragon/harness-nexus-library?rev=0354a2e4de18d9833d9daceec87fdf72e43cd46b#0.3.1": "0hc7bqjw2v3fl9pkg72as02pi07z13fcq0k22qmq8rlaycx5q7ni",
   "git+https://github.com/LiGoldragon/memory-engine?rev=3261088#0.20.0": "19dknfksxr4610qanc29dmg0m721033lxa4ydq9xqga2c3m0znkf",
   "git+https://github.com/LiGoldragon/memory.git?rev=e78519c2fc8f213246328bf28f9e38f9a216f76e#memory@0.2.0": "0hkqy89l7h93a5pn0kkyq6sbvz7wnawn86f19j6lgvqza0s6mcrb",
-  "git+https://github.com/LiGoldragon/meta-signal-codex-harness-nexus?rev=063bf5ce57aff880db50e22ca0c6b9097c6273dc#0.6.0": "07nhygivjhfgs28vyfdx4znzgznr38rpgnqya3nxw9p0lmv2zgwj",
+  "git+https://github.com/LiGoldragon/meta-signal-codex-harness-nexus?rev=cc47835c14643863849bc9df27e9074cdbd6bede#0.7.0": "0548qzznk0vpybr6s05agzv871iqzvrwq0xavbd4ghsndxxc69l4",
   "git+https://github.com/LiGoldragon/nexus?rev=b2f872e57ee40cce5c94c30b157fb161fff2140c#0.14.0": "16krva3r06k9zylclcc6my343y6i6252flidyg7441pi564hzf70",
   "git+https://github.com/LiGoldragon/nexus?rev=b2f872e57ee40cce5c94c30b157fb161fff2140c#nexus-exchange@0.8.0": "16krva3r06k9zylclcc6my343y6i6252flidyg7441pi564hzf70",
   "git+https://github.com/LiGoldragon/nexus?rev=b2f872e57ee40cce5c94c30b157fb161fff2140c#nexus-querying@0.8.0": "16krva3r06k9zylclcc6my343y6i6252flidyg7441pi564hzf70",

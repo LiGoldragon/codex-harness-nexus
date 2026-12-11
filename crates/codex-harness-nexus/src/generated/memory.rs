@@ -60,3 +60,24 @@ pub struct MalformedRecord {
 pub struct StoredConfiguration {
     pub configuration: meta_signal_codex_harness_nexus::Configuration,
 }
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct InstalledHooks {
+    pub hook_client: meta_signal_codex_harness_nexus::HookClient,
+    pub codex_homes: meta_signal_codex_harness_nexus::CodexHomes,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct StoredHooks {
+    pub hook_configuration: meta_signal_codex_harness_nexus::HookConfiguration,
+    pub installed_hooks_option: core::option::Option<InstalledHooks>,
+    pub installations: meta_signal_codex_harness_nexus::Installations,
+}

@@ -1,16 +1,19 @@
 Emission
 [ :harness:[ SessionId FilePath ]
   :flow:[ FlowId ]
-  memory:Watch
+  memory:[ Watch InstalledHooks ]
   :signal_codex_harness_nexus:[ IdentityFailure Observation ByteOffset Diagnostic ]
-  :meta_signal_codex_harness_nexus:[ ThreadDatabases ] ]
+  :meta_signal_codex_harness_nexus:[ ThreadDatabases HookClient Hooks CodexHomes
+                                    CodexExecutable Installations ] ]
 [ FindRollout.{ SessionId ThreadDatabases }
   ClaimIdentity.{ SessionId FlowsRoot.String IdentityProducer.String }
   ReadRollout.Watch
-  IdentifyRollout.FilePath ]
+  IdentifyRollout.FilePath
+  Install.{ HookClient Hooks CodexHomes CodexExecutable Option<InstalledHooks> } ]
 [ RolloutFinding.[ Found.FilePath Unfound ]
   IdentityClaim.[ Claimed.FlowId Unclaimed.IdentityFailure ]
   RolloutReading.[ Read.{ ⟦ Observation ⟧ ByteOffset }
                    Unreadable.Diagnostic ]
-  RolloutIdentity.[ Identified.SessionId Unidentified ] ]
+  RolloutIdentity.[ Identified.SessionId Unidentified ]
+  Installing.Installations ]
 []

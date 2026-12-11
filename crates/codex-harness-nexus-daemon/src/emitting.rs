@@ -5,11 +5,12 @@
 //! the emission went unobserved.
 
 use codex_harness_nexus::emission::{
-    ClaimIdentity_Data, Emission, FindRollout_Data, IdentityClaim_Data, Outcome,
+    ClaimIdentity_Data, Emission, FindRollout_Data, IdentityClaim_Data, Install_Data, Outcome,
     RolloutFinding_Data, RolloutIdentity_Data, RolloutReading_Data,
 };
 use codex_harness_nexus::{Carried, Watch};
 use harness::FilePath;
+use meta_signal_codex_harness_nexus::Installations;
 use nexus_exchange::ValidAdmission;
 use nexus_serving::{EmissionLane, Emitting as _, Unobserved};
 
@@ -31,6 +32,15 @@ impl Answered for RolloutFinding_Data {
     fn answered(outcome: Outcome) -> Option<Self> {
         match outcome {
             Outcome::RolloutFinding(finding) => Some(finding),
+            _ => None,
+        }
+    }
+}
+
+impl Answered for Installations {
+    fn answered(outcome: Outcome) -> Option<Self> {
+        match outcome {
+            Outcome::Installing(installations) => Some(installations),
             _ => None,
         }
     }
@@ -108,5 +118,11 @@ impl Carried<PairedTranslator> for Watch {
 impl Carried<PairedTranslator> for FilePath {
     fn carried(&self, translator: &PairedTranslator) -> Result<RolloutIdentity_Data, Unobserved> {
         translator.carry(Emission::IdentifyRollout(self.clone()))
+    }
+}
+
+impl Carried<PairedTranslator> for Install_Data {
+    fn carried(&self, translator: &PairedTranslator) -> Result<Installations, Unobserved> {
+        translator.carry(Emission::Install(self.clone()))
     }
 }

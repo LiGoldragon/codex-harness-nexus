@@ -79,8 +79,8 @@
             fmt = pkgs.runCommand "codex-harness-nexus-fmt" { nativeBuildInputs = [ toolchain ]; } ''
               cd ${./crates}
               rustfmt --edition 2024 --check \
-                codex-harness-nexus/src/{lib,carried,diagnosing,folded,naming,nexus,store,views,watching}.rs \
-                codex-harness-translator/src/{lib,emitting,hook,rollout,translating}.rs \
+                codex-harness-nexus/src/{lib,carried,diagnosing,folded,installing,naming,nexus,store,views,watching}.rs \
+                codex-harness-translator/src/{lib,emitting,hook,installing,rollout,translating}.rs \
                 codex-harness-translator/src/bin/{codex-harness,codex-harness-meta,codex-harness-translator,codex-harness-pair,codex-harness-hook}.rs \
                 codex-harness-nexus-daemon/src/{lib,bootstrap,emitting,main,serving,waking}.rs \
                 codex-harness-nexus-daemon/tests/{bootstrap_order,lane_failure}.rs

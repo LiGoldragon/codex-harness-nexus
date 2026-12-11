@@ -2,12 +2,15 @@ Matrix
 [ :harness:[ FilePath SessionId Observed ]
   :flow:[ FlowId ]
   :signal_codex_harness_nexus:[ ByteOffset ParseFailure ]
-  :meta_signal_codex_harness_nexus:Configuration ]
+  :meta_signal_codex_harness_nexus:[ Configuration HookConfiguration HookClient
+                                    CodexHomes Installations ] ]
 [ Watch.{ FlowId FilePath ByteOffset }
   Rollout.[ Watched.Watch Pending.FilePath Unlocated ]
   SessionRecord.{ SessionId Observed Rollout }
   MalformedRecord.{ FlowId ByteOffset ParseFailure }
-  StoredConfiguration.{ Configuration } ]
+  StoredConfiguration.{ Configuration }
+  InstalledHooks.{ HookClient CodexHomes }   ; what the last whole merge installed: our command, and the homes it is in
+  StoredHooks.{ HookConfiguration Option<InstalledHooks> Installations } ]
 []
 []
 []

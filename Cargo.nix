@@ -333,7 +333,7 @@ rec {
       };
       "codex-harness-nexus" = rec {
         crateName = "codex-harness-nexus";
-        version = "0.6.5";
+        version = "0.7.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/codex-harness-nexus; };
         libName = "codex_harness_nexus";
@@ -442,7 +442,7 @@ rec {
       };
       "codex-harness-nexus-daemon" = rec {
         crateName = "codex-harness-nexus-daemon";
-        version = "0.6.5";
+        version = "0.7.0";
         edition = "2024";
         crateBin = [
           {
@@ -520,7 +520,7 @@ rec {
       };
       "codex-harness-translator" = rec {
         crateName = "codex-harness-translator";
-        version = "0.6.5";
+        version = "0.7.0";
         edition = "2024";
         crateBin = [
           {
@@ -1612,13 +1612,13 @@ rec {
       };
       "meta-signal-codex-harness-nexus" = rec {
         crateName = "meta-signal-codex-harness-nexus";
-        version = "0.6.0";
+        version = "0.7.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-codex-harness-nexus";
-          rev = "063bf5ce57aff880db50e22ca0c6b9097c6273dc";
-          sha256 = "07nhygivjhfgs28vyfdx4znzgznr38rpgnqya3nxw9p0lmv2zgwj";
+          rev = "cc47835c14643863849bc9df27e9074cdbd6bede";
+          sha256 = "0548qzznk0vpybr6s05agzv871iqzvrwq0xavbd4ghsndxxc69l4";
         };
         libName = "meta_signal_codex_harness_nexus";
         dependencies = [

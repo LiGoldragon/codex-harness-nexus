@@ -43,6 +43,10 @@ pub trait Planned {
     fn plan(&self) -> super::folding::FoldPlan;
 }
 #[rustfmt::skip]
+pub trait Keepable {
+    fn kept(&self) -> super::memory::StoredHooks;
+}
+#[rustfmt::skip]
 pub trait Settable {
     fn setting(&self) -> meta_signal_codex_harness_nexus::Set;
 }
@@ -132,6 +136,19 @@ pub trait Remembering {
         meta_signal_codex_harness_nexus::Configuration,
         signal_codex_harness_nexus::Diagnostic,
     >;
+    fn hooks(
+        &self,
+    ) -> core::result::Result<
+        super::memory::StoredHooks,
+        signal_codex_harness_nexus::Diagnostic,
+    >;
+    fn keep_hooks<N: Keepable>(
+        &self,
+        input: N,
+    ) -> core::result::Result<
+        super::memory::StoredHooks,
+        signal_codex_harness_nexus::Diagnostic,
+    >;
 }
 #[rustfmt::skip]
 const _: () = {
@@ -154,6 +171,11 @@ const _: () = {
 const _: () = {
     fn assert_foldplan_planned<T: Planned>() {}
     let _ = assert_foldplan_planned::<super::folding::FoldPlan>;
+};
+#[rustfmt::skip]
+const _: () = {
+    fn assert_storedhooks_keepable<T: Keepable>() {}
+    let _ = assert_storedhooks_keepable::<super::memory::StoredHooks>;
 };
 #[rustfmt::skip]
 const _: () = {

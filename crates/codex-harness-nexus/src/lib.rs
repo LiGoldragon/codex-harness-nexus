@@ -14,6 +14,7 @@ mod generated {
 mod carried;
 mod diagnosing;
 mod folded;
+mod installing;
 mod naming;
 mod nexus;
 mod store;
@@ -27,6 +28,7 @@ pub use generated::folding::*;
 pub use generated::memory::*;
 pub use generated::operation::*;
 pub use generated::runtime::*;
+pub use installing::{Installing, Reaching};
 pub use naming::CodexHarness;
 pub use nexus::{ConfigurationReading, HarnessNexus, Locking, ReportFailing};
 pub use store::{Familial, Opening, Store};
