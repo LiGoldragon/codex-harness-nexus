@@ -1,4 +1,4 @@
-# Codex Harness Nexus 1.2.5
+# Codex Harness Nexus 1.2.6
 
 From Notion codex-harness-nexus 1.7.0 (with harness-nexus 1.5.0, translator
 0 and capsule-nexus 1.6.0, the Capsule's contract at capsule-nexus 1.2.4,
@@ -42,6 +42,9 @@ a session whose Follow ended on its own.
 Capsule at 1.2.4, with no code moving: a `Send` carries a `Message` of a
 `Letter`, and the translator writes it as its datom into the turn's text, as
 before; the two greetings move with the contracts they import.
+1.2.6 writes no staging name in code: the Matrix file is staged, by the Nexus
+and by the configuration tool alike, in a file of its own that the
+temporary-file library names, in the file's directory; nothing else moves.
 
 ## One Nexus, one translator
 
@@ -151,11 +154,13 @@ The Nexus alone writes its Matrix file. `codex-harness-configuration` writes
 the first one of a place, only where there is none, with every value given
 on its command line, both times among them. `MatrixFile::create` first
 finds whether anything is at the path, and where it is answers `Present`
-and writes nothing. Otherwise it stages the archive in a file of its own,
-`<file>.<its process id>`, made new (never the Nexus's `<file>.next`, which
-the Nexus's `write` stages in and renames over the file), hard-links it to
-the path, which the file system refuses where a file came there meanwhile
-(`Present`), and removes its own. So a tool run against a running Nexus
+and writes nothing. Otherwise it stages the archive in a file of its own in
+the file's directory, named by the temporary-file library (`tempfile`, made
+only where nothing has the name), links it to the path with
+`persist_noclobber`, which the file system refuses where a file came there
+meanwhile (`Present`), and the file of its own is removed where it does not
+become the file. The Nexus's `write` stages in a file of its own the same
+way and renames it over the file. So a tool run against a running Nexus
 truncates, renames or removes nothing of the Nexus's. Every change after the
 first is a `Configure` on meta. No time is written in code.
 
@@ -504,8 +509,8 @@ unmasked frames, is the tests repository's (codex-harness-nexus-tests).
   the nexus library's of Notion nexus 1.6.0, which harness-nexus 1.5.0 names.
 - The Matrix file carries no digest of the type it holds; see "One writer,
   no upgrade".
-- The Matrix file's name (`MATRIX_FILE_NAME`) and the Nexus's staging
-  suffix (`.next`) are still written here. nexus-exchange names a Nexus's
+- The Matrix file's name (`MATRIX_FILE_NAME`) is still written here
+  (the staging name is the temporary-file library's, as of 1.2.6). nexus-exchange names a Nexus's
   file after it (`MemoryNaming`, `<name>.memory`), but moving to it moves
   every deployed place's file, and the Claude Harness Nexus's with it: a
   decision for design.

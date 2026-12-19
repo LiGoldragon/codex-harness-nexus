@@ -1,5 +1,5 @@
 {
-  description = "Codex Harness Nexus 1.2.5 — the Nexus that holds the Matrix and its translator that holds Codex";
+  description = "Codex Harness Nexus 1.2.6 — the Nexus that holds the Matrix and its translator that holds Codex";
 
   inputs = {
     base.url = "github:LiGoldragon/build-base";

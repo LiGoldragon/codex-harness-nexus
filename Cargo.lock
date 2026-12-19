@@ -78,7 +78,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "codex-harness-contract"
-version = "1.2.5"
+version = "1.2.6"
 dependencies = [
  "capsule-contract",
  "datom-codec",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus"
-version = "1.2.5"
+version = "1.2.6"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-translator"
-version = "1.2.5"
+version = "1.2.6"
 dependencies = [
  "codex-harness-contract",
  "codex-harness-nexus-wire",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-wire"
-version = "1.2.5"
+version = "1.2.6"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -136,6 +136,7 @@ dependencies = [
  "nexus-exchange",
  "rkyv",
  "signal",
+ "tempfile",
 ]
 
 [[package]]
@@ -188,6 +189,12 @@ dependencies = [
  "rkyv",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "fastrand"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fnv"
@@ -457,6 +464,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "once_cell"
+version = "1.21.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -692,6 +705,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "once_cell",
+ "rustix",
+ "windows-sys",
 ]
 
 [[package]]

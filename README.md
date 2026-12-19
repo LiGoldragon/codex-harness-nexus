@@ -1,6 +1,6 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.5: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.2.6: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
 Notion codex-harness-nexus 1.7.0 and harness-nexus 1.5.0, on the Capsule's
@@ -164,7 +164,7 @@ again by the next List, Resume, HarnessReset or Configure.Transcripts.
 The tool writes a Matrix file only where there is none; where one is there it
 refuses before it writes anything, and every change after the first is a
 Configure on meta: only the Nexus writes over its file. The tool stages its
-bytes in a file of its own, never the Nexus's, so a tool run against a
+bytes in a file of its own, named by the temporary-file library and never the Nexus's, so a tool run against a
 running Nexus touches nothing of it. A Matrix file of an earlier format
 is refused when the Nexus opens it, and the Nexus does not start: take the
 old file away and write a new one with the tool, both times set there.

@@ -1,5 +1,32 @@
 # Upgrades
 
+## 1.2.6 — a revision: no staging name written in code
+
+**Nothing moves together on the wire.** No type, input or output changes:
+the contracts, their digests and the Matrix file's format are 1.2.5's, and a
+1.2.5 peer and a 1.2.6 peer speak the same wire; a Matrix file 1.2.5 wrote is
+read as it is. Every member is 1.2.6. The tests are
+codex-harness-nexus-tests 0.3.3.
+
+| Greeting | 1.2.5 | 1.2.6 |
+|---|---|---|
+| public socket | `8241496181835172281` | `8241496181835172281` (unchanged) |
+| meta socket | `-9000598215315280011` | `-9000598215315280011` (unchanged) |
+
+- **The Matrix file is staged under a name the library makes.** The Nexus's
+  `write` staged in `<file>.next`, a literal in code, and the configuration
+  tool in `<file>.<its process id>`. Both now archive the Matrix in a file of
+  its own in the Matrix file's directory, made by `tempfile::NamedTempFile`
+  (a name no one else has), and the Nexus's `write` persists it over the file
+  (rename), the tool's `create` persists it with `persist_noclobber` (a file
+  there is `Present`). As the Claude Harness Nexus does. A file left by an
+  earlier version as `<file>.next` is no longer used, and is not removed.
+- **New dependency.** `tempfile` 3 in `codex-harness-nexus-wire`; Cargo.lock
+  and Cargo.nix regenerated.
+- **Pins.** unchanged: capsule-nexus `e2edf14`, message-nexus `2192306`,
+  harness-nexus-library `1baa0d9`, signal `f8483cd`, nexus `7708f8f`,
+  translator `ec49803` and `1c5c8f1`, datom-codec `f95ddde`, protos `e1d7e96`.
+
 ## 1.2.5 — a revision: the real Message and Loom library of message-nexus, the Capsule at 1.2.4
 
 **What moves together.** The public socket's contract imports the Message

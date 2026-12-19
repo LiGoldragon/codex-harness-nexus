@@ -1,6 +1,6 @@
 [package]
 name = "codex-harness-nexus-wire"
-version = "1.2.5"
+version = "1.2.6"
 edition.workspace = true
 rust-version.workspace = true
 publish = false
@@ -11,6 +11,9 @@ capsule.workspace = true
 harness.workspace = true
 signal.workspace = true
 nexus-exchange.workspace = true
+# The Matrix file is staged in a file of its own, whose name the library
+# makes, beside the path: no staging name is written here.
+tempfile = { version = "3", default-features = false }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 
 [lints.rust]
