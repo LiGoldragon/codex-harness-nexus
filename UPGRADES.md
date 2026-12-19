@@ -1,5 +1,41 @@
 # Upgrades
 
+## 1.2.5 — a revision: the real Message and Loom library of message-nexus, the Capsule at 1.2.4
+
+**What moves together.** The public socket's contract imports the Message
+and the Loom's `ThreadName` from message-nexus 0.1.0 and the Capsule's
+`signal` from capsule-nexus 1.2.4, so the digest of the public and of the
+meta contract change, and a 1.2.4 peer is refused by a 1.2.5 one: a client
+repins to the same message-nexus (`2192306`), and a `Send` carries a
+`Letter`. The Matrix file's format does not move (the generated `matrix.rs`
+is the same as 1.2.4's); a file 1.2.4 wrote is read as it is. Every member is
+1.2.5. The tests are codex-harness-nexus-tests 0.3.2.
+
+| Greeting | 1.2.4 | 1.2.5 |
+|---|---|---|
+| public socket | `2931359523892457800` | `8241496181835172281` |
+| meta socket | `4752401567656786409` | `-9000598215315280011` |
+
+- **Message.** The `Message` a `Send` carries is the real one:
+  `Message.[ Order.Letter Question.Letter Verbatim.Letter Paraphrased.Letter
+  Notice.Letter Result.Letter ]`, `Letter.{ Sender RequestId String }`
+  (message-nexus `crates/message/ethos/signal.ethos`). It was a bare string
+  in each variant. The translator writes the Message as its datom into the
+  turn's one text item, as before, so the text of a turn now holds the
+  Letter: `Notice.{ { Capsule Somatic.Code } r1 «The fix is landed.» }`.
+  The Nexus reads nothing inside a Message.
+- **No code moves.** `signal.ethos` and `emission.ethos` already imported
+  `:message:signal:[ Message ]` and `:loom:[ ThreadName ]`; regenerated with
+  Ethos Zero 41 (`ab7a180`, the flake's input) the four generated files are
+  byte-for-byte what 1.2.4 held (the flake's generated checks pass).
+- **One of each crate in the lock.** `capsule`, from capsule-nexus, no
+  longer brings `loom` and `message` stand-ins; `loom` 1.2.0 and `message`
+  0.1.0 are message-nexus's.
+- **Pins.** capsule-nexus `e2edf14` (Capsule 1.2.4, branch notion-capsule);
+  message-nexus `2192306` (`loom` and `message`); harness-nexus-library
+  `1baa0d9`, signal `f8483cd`, nexus `7708f8f`, translator `ec49803` and
+  `1c5c8f1`, datom-codec `f95ddde`, protos `e1d7e96`: unchanged.
+
 ## 1.2.4 — a revision, from Notion codex-harness-nexus 1.7.0 and harness-nexus 1.5.0: a row writes no file, each session's turn, only an unreachable socket puts its sessions Down
 
 **Nothing moves together on the wire.** No type, input or output changes:

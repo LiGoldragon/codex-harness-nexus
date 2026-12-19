@@ -1,8 +1,8 @@
-# Codex Harness Nexus 1.2.4
+# Codex Harness Nexus 1.2.5
 
 From Notion codex-harness-nexus 1.7.0 (with harness-nexus 1.5.0, translator
-0 and capsule-nexus 1.6.0, the Capsule's contract at `7710542`). 1.0.0 was
-drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
+0 and capsule-nexus 1.6.0, the Capsule's contract at capsule-nexus 1.2.4,
+`e2edf14`). 1.0.0 was drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
 Latest, its Matrix file and one answer; 1.1.1 was a revision on the audit of
 tranche 2. 1.2.0 moves the Matrix file, both signals and the emission: a
 Follow carries its own time and ends Quiet; a Server is a socket and the time
@@ -38,6 +38,10 @@ they were, and a connection whose call outlasts its time is kept (1.2.3
 recycled it); a Follow that ends with no outcome, in any way, reads Down;
 the next List, Resume, HarnessReset or Configure.Transcripts follows again
 a session whose Follow ended on its own.
+1.2.5 takes the real Message and Loom library of message-nexus and the
+Capsule at 1.2.4, with no code moving: a `Send` carries a `Message` of a
+`Letter`, and the translator writes it as its datom into the turn's text, as
+before; the two greetings move with the contracts they import.
 
 ## One Nexus, one translator
 
@@ -70,10 +74,13 @@ Tokens Failure Transcripts Offset WorkId Event` from harness-nexus-library
 1.0.2 (`1baa0d9`), whose `State::after` follows the diagram of harness-nexus
 1.3.0 strictly (a `Failed` ends a turn as a `TurnEnded` does) and whose
 `State::down` rests a session whose harness went down; `Model Directory
-Latest Latests ModelId Milliseconds` from the Capsule's contract;
-`ThreadName` from the Capsule repository's `loom`; `Message` from its
-`message`. The three are git dependencies on capsule-nexus 1.2.3
-(`7710542`).
+Latest Latests ModelId Milliseconds` from the Capsule's contract, a git
+dependency on capsule-nexus 1.2.4 (`e2edf14`); `ThreadName` from the Loom's
+library, `loom`, and `Message` from the message contract, `message`, both git
+dependencies on message-nexus 0.1.0 (`2192306`). A `Message` is
+`Order`, `Question`, `Verbatim`, `Paraphrased`, `Notice` or `Result`, each
+holding a `Letter.{ Sender RequestId String }`: the thread it is from, the
+request it is, and its words.
 
 ## The Latest
 
@@ -407,7 +414,7 @@ going Down.
 | `ThreadUnload` | `thread/unsubscribe` | `threadId` (any status answered is `Stopped`) |
 | `ThreadArchive` | `thread/archive` | `threadId` |
 | `LoadedList` | `thread/loaded/list` | `cursor`, followed to the last page |
-| `TurnStart` | `turn/start` | `threadId`, one `text` item holding the Message as its datom |
+| `TurnStart` | `turn/start` | `threadId`, one `text` item holding the Message, its Letter and all, as its datom |
 | `TurnInterrupt` | `thread/read` (`includeTurns`), then `turn/interrupt` | `threadId`, `turnId` of the turn `inProgress`; none running is `Interrupted` |
 | `RateLimitsRead` | `account/rateLimits/read` | none; each of `rateLimits.primary` and `secondary` with its length and reset time is a `Window`; `Credits` is `rateLimitResetCredits.availableCount` |
 | `ResetConsume` | `account/rateLimitResetCredit/consume` | `idempotencyKey`, fresh each time; `reset` and `alreadyRedeemed` are `Redeemed`; `noCredit` and `nothingToReset` are `Unredeemable`, as Codex gives no code for them; an outcome word not known here is reported on standard error and is no outcome, `Unanswered` (the call was made; what it did is not known) |

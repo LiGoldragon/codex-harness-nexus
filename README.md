@@ -1,6 +1,6 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.4: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.2.5: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
 Notion codex-harness-nexus 1.7.0 and harness-nexus 1.5.0, on the Capsule's
@@ -15,7 +15,8 @@ codex-harness 'Start.{
   Astra.Medium
   /home/li/primary }'
 Started.019b2f6e-8c41-7d2a-9e55-3f0a6c1d4b72
-codex-harness 'Send.{ 019b2f6e-8c41-7d2a-9e55-3f0a6c1d4b72 Notice.«The fix is landed.» }'
+codex-harness 'Send.{ 019b2f6e-8c41-7d2a-9e55-3f0a6c1d4b72
+  Notice.{ { Capsule Somatic.Code } r1 «The fix is landed.» } }'
 Sent
 codex-harness List
 Listed.[
@@ -112,7 +113,7 @@ Unlaunchable
 | `crates/wire` | the Nexus's name and sockets, and the Matrix and the file it is kept in |
 | `crates/daemon` | `codex-harness-nexus`: the Matrix behind a mutex, answered over the two sockets, a loop per session that is up, every effect an emission, and each subscriber's mailbox: the newest change of each session, and every failure |
 | `crates/translator` | `CodexHarnessTranslator` and the bins `codex-harness`, `codex-harness-meta`, `codex-harness-translator`, `codex-harness-pair`, `codex-harness-place` and `codex-harness-configuration` |
-| (dependencies) | `harness`: harness-nexus-library 1.0.2 (`1baa0d9`); `capsule`, `loom` and `message`: the Capsule's contract and its stand-ins, git dependencies on capsule-nexus 1.2.3 (`7710542`, branch notion-capsule) |
+| (dependencies) | `harness`: harness-nexus-library 1.0.2 (`1baa0d9`); `capsule`: the Capsule's contract, a git dependency on capsule-nexus 1.2.4 (`e2edf14`, branch notion-capsule); `loom` and `message`: the Loom's library and the message contract, git dependencies on message-nexus 0.1.0 (`2192306`) |
 
 The Nexus makes no string and works on none, and holds no serde, no JSON, no
 socket to Codex and no rollout: it links the contract without `codex`.
