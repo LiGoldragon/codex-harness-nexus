@@ -1,5 +1,78 @@
 # Upgrades
 
+## 1.2.3 — a revision, on the audit of the tranche 2 fixes (6nbp): N5, N9, N10, N11, N12, N13
+
+**Nothing moves together on the wire.** No type, input or output changes:
+the contracts, their digests and the Matrix file's format are 1.2.2's, and a
+1.2.2 peer and a 1.2.3 peer speak the same wire; a Matrix file 1.2.2 wrote is
+read as it is. Every member is 1.2.3.
+
+| Greeting | 1.2.2 | 1.2.3 |
+|---|---|---|
+| public socket | `2931359523892457800` | `2931359523892457800` (unchanged) |
+| meta socket | `4752401567656786409` | `4752401567656786409` (unchanged) |
+
+- **N5, one writer.** `MatrixFile::create` (the configuration tool's) finds
+  first whether anything is at the path, `Present`, before it writes
+  anything; it stages its archive in a file of its own,
+  `<file>.<its process id>`, made new, never the Nexus's `<file>.next`, then
+  hard-links it to the path (still `Present` where a file came there
+  meanwhile) and removes its own. A tool run against a running Nexus
+  truncates, renames or removes nothing of the Nexus's.
+- **N12, every Failed.** A subscriber's mailbox keeps each session's newest
+  `Changed` alone, as before, and every `Failed`, in the turn it came: a
+  newer failure replaces none. The dropped reset of Codex 8 (a reset due
+  whose model has no Latest) publishes no `Changed`: nothing of the session
+  changed, and the Notion has no other output that tells it; it leaves
+  `Resets`, which is kept, and is reported on standard error.
+- **N9 and N10, the Server's time.** One emission has one time, the
+  Server's Milliseconds from its beginning (`codex::Deadline`,
+  `connection::Calls`): the connect (by the socket's send timeout, which a
+  Unix socket's connect waits by when the backlog is full), the upgrade,
+  the `initialize`, every request's write and every answer's wait share it,
+  so the pages of a `LoadedList` and the read and interrupt of a
+  `TurnInterrupt` take no longer together than it. None is begun once it is
+  spent (`Unadmitted`). A Server time of zero or less is therefore no time:
+  every emission to it is `Unadmitted` at once. The Notion draws no
+  refusal of it at `Configure` (only of a Follow time), so it is kept, and
+  reported on standard error by the Nexus and by the configuration tool. A
+  call whose answer outlasts the time, or whose request cannot be written
+  whole, recycles its connection: it is shut and opened anew by the next
+  emission, and Codex unloads the threads it held, which their Follows tell
+  the Nexus. The `contract` crate's `rustix` gains its `net` feature, for
+  the bounded connect.
+- **N13.** `framing::receive` holds no more of a message than its bound,
+  `signal::MAXIMUM_SIGNAL_BYTES`, whatever length a frame states: a longer
+  message is read and dropped, `Received::Oversized`, and reported. An
+  outcome of `account/rateLimitResetCredit/consume` not known here is
+  reported and is `Unanswered`, not `Unredeemable` (Codex's four are read by
+  name). What the translator keeps of a thread, the pipe of the connection
+  that holds it and its remembered rollout, is let go when Codex unloads or
+  archives it (`rollout::forget`). A `HarnessReset` whose resume is done
+  emits the session's Follow where no loop follows it.
+- **N11, literals and surface.** Every word of Codex's interface is written
+  once, in the translator: each request's params are typed structs
+  serialized by serde (`threadId` once, in `OnThread`), the JSON-RPC
+  envelope too; the name the translator gives itself is one constant,
+  `connection::CLIENT` (`clientInfo.name`, the upgrade's host, the head of
+  each idempotency key). `DEPTH`, with how a rollout's name begins and ends,
+  is Codex's own layout of its rollouts, an interface word written once in
+  `rollout`. The inotify buffer is gone: each wait has a descriptor made
+  anew, and what woke the last is dropped with it. The surface kept for
+  tests alone leaves the crates: `Codex::matrix`, `Codex::observed`,
+  `Codex::sessions_followed`, `framing::server_frame`,
+  `framing::server_text` and `rollout::remembered_rollout`. A fake
+  app-server's framing is the tests repository's.
+- Not done, and named in DESIGN.md: the Matrix file's name and the `.next`
+  suffix stay (moving to nexus-exchange's `<name>.memory` moves every
+  deployed file); `TurnInterrupt`'s `thread/read` of a thread longer than a
+  signal is dropped and unanswered.
+- The tests are codex-harness-nexus-tests 0.3.1 (branch `notion-harness`),
+  with a scenario for each fix.
+- The pins are unchanged: harness-nexus-library `1baa0d9`, capsule-nexus
+  `7710542` (Capsule 1.2.3), signal `f8483cd`, nexus `7708f8f`, translator
+  `ec49803` and `1c5c8f1`, datom-codec `f95ddde`, protos `e1d7e96`.
+
 ## 1.2.2 — a revision, from Notion codex-harness-nexus 1.6.0 and harness-nexus 1.4.0: the Follow time above zero, the sessions listed at the start, a rollout under any day
 
 **Nothing moves together on the wire.** No type, input or output changes:

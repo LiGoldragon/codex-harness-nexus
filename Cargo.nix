@@ -320,7 +320,7 @@ rec {
       };
       "codex-harness-contract" = rec {
         crateName = "codex-harness-contract";
-        version = "1.2.2";
+        version = "1.2.3";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/contract; };
         libName = "codex_harness";
@@ -369,7 +369,7 @@ rec {
             name = "rustix";
             packageId = "rustix";
             optional = true;
-            features = [ "fs" "event" ];
+            features = [ "fs" "event" "net" ];
           }
           {
             name = "serde";
@@ -416,7 +416,7 @@ rec {
       };
       "codex-harness-nexus" = rec {
         crateName = "codex-harness-nexus";
-        version = "1.2.2";
+        version = "1.2.3";
         edition = "2021";
         crateBin = [
           {
@@ -485,7 +485,7 @@ rec {
       };
       "codex-harness-nexus-translator" = rec {
         crateName = "codex-harness-nexus-translator";
-        version = "1.2.2";
+        version = "1.2.3";
         edition = "2021";
         crateBin = [
           {
@@ -565,7 +565,7 @@ rec {
       };
       "codex-harness-nexus-wire" = rec {
         crateName = "codex-harness-nexus-wire";
-        version = "1.2.2";
+        version = "1.2.3";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/wire; };
         libName = "codex_harness_nexus_wire";
@@ -1129,7 +1129,7 @@ rec {
           "default" = [ "std" "general" "errno" ];
           "rustc-dep-of-std" = [ "core" "no_std" ];
         };
-        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" "prctl" ];
+        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "if_ether" "ioctl" "net" "netlink" "no_std" "prctl" "xdp" ];
       };
       "log" = rec {
         crateName = "log";
@@ -2070,7 +2070,7 @@ rec {
           "thread" = [ "linux-raw-sys/prctl" ];
           "use-libc" = [ "libc_errno" "libc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "event" "fs" "process" "rand" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "event" "fs" "net" "process" "rand" "std" ];
       };
       "rustversion" = rec {
         crateName = "rustversion";

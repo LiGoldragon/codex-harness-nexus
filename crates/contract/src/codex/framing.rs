@@ -18,10 +18,14 @@ pub const PING: u8 = 0x9;
 /// The opcode of a pong.
 pub const PONG: u8 = 0xA;
 
+/// The bit of an opcode that says its frame is a control frame: a close, a
+/// ping or a pong, which stands alone between the fragments of a message.
+pub const CONTROL: u8 = 0x8;
+
 /// The bit of a frame's first byte that says it is the last of its message.
 pub const FINAL: u8 = 0x80;
 /// The bit of a frame's second byte that says its payload is masked, as
-/// every client's is.
+/// every client's is and no server's.
 pub const MASKED: u8 = 0x80;
 
 /// What the WebSocket protocol names this one request's key as in its own
@@ -38,14 +42,19 @@ pub enum Received {
     Ping(Vec<u8>),
     /// A pong, which nothing waits for.
     Pong,
+    /// A message longer than the bound it was read within: its bytes were
+    /// read and dropped, none of them kept, and this is how long the peer
+    /// said it was.
+    Oversized(u64),
     /// The peer ended the connection.
     Closed,
 }
 
-/// The request that upgrades a Unix socket's connection to a WebSocket.
-pub fn upgrade_request() -> String {
+/// The request that upgrades a Unix socket's connection to a WebSocket, the
+/// client named as it names itself to the server.
+pub fn upgrade_request(client: &str) -> String {
     format!(
-        "GET / HTTP/1.1\r\nHost: codex-harness\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {UPGRADE_KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        "GET / HTTP/1.1\r\nHost: {client}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {UPGRADE_KEY}\r\nSec-WebSocket-Version: 13\r\n\r\n"
     )
 }
 
@@ -64,14 +73,28 @@ pub fn upgraded(reader: &mut impl Read) -> io::Result<bool> {
     Ok(status.split(|byte| *byte == b' ').nth(1) == Some(b"101".as_slice()))
 }
 
-/// A frame of one whole message, masked with `mask` as a client's is.
+/// A frame of one whole message, masked with `mask`, as a client's is.
 pub fn client_frame(opcode: u8, payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
-    frame(opcode, payload, Some(mask))
-}
-
-/// A frame of one whole message, unmasked as a server's is.
-pub fn server_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
-    frame(opcode, payload, None)
+    let mut frame = vec![FINAL | opcode];
+    match payload.len() {
+        length if length < 126 => frame.push(MASKED | length as u8),
+        length if length <= usize::from(u16::MAX) => {
+            frame.push(MASKED | 126);
+            frame.extend_from_slice(&(length as u16).to_be_bytes());
+        }
+        length => {
+            frame.push(MASKED | 127);
+            frame.extend_from_slice(&(length as u64).to_be_bytes());
+        }
+    }
+    frame.extend_from_slice(&mask);
+    frame.extend(
+        payload
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| byte ^ mask[index % 4]),
+    );
+    frame
 }
 
 /// A text frame, for a client.
@@ -79,50 +102,23 @@ pub fn client_text(text: &str, mask: [u8; 4]) -> Vec<u8> {
     client_frame(TEXT, text.as_bytes(), mask)
 }
 
-/// A text frame, for a server.
-pub fn server_text(text: &str) -> Vec<u8> {
-    server_frame(TEXT, text.as_bytes())
-}
-
 /// The pong that answers a ping.
 pub fn pong(payload: &[u8], mask: [u8; 4]) -> Vec<u8> {
     client_frame(PONG, payload, mask)
 }
 
-fn frame(opcode: u8, payload: &[u8], mask: Option<[u8; 4]>) -> Vec<u8> {
-    let masked = if mask.is_some() { MASKED } else { 0 };
-    let mut frame = vec![FINAL | opcode];
-    match payload.len() {
-        length if length < 126 => frame.push(masked | length as u8),
-        length if length <= usize::from(u16::MAX) => {
-            frame.push(masked | 126);
-            frame.extend_from_slice(&(length as u16).to_be_bytes());
-        }
-        length => {
-            frame.push(masked | 127);
-            frame.extend_from_slice(&(length as u64).to_be_bytes());
-        }
-    }
-    match mask {
-        Some(mask) => {
-            frame.extend_from_slice(&mask);
-            frame.extend(
-                payload
-                    .iter()
-                    .enumerate()
-                    .map(|(index, byte)| byte ^ mask[index % 4]),
-            );
-        }
-        None => frame.extend_from_slice(payload),
-    }
-    frame
-}
-
 /// Reads frames until one message is whole, or the peer ends the connection.
 /// A message in fragments is put together; a frame of a kind this connection
-/// does not use is read and dropped.
-pub fn receive(reader: &mut impl Read) -> io::Result<Received> {
+/// does not use is read and dropped. No more than `bound` bytes of a message
+/// are ever held, whatever length its frames state: a message that states
+/// more is read to its last fragment and dropped, `Oversized`, so a peer
+/// cannot make the reader allocate what it likes.
+pub fn receive(reader: &mut impl Read, bound: usize) -> io::Result<Received> {
     let mut message: Vec<u8> = Vec::new();
+    // The length stated of a message being dropped, once it outgrew the
+    // bound.
+    let mut dropped: Option<u64> = None;
+    let bound = u64::try_from(bound).unwrap_or(u64::MAX);
     loop {
         let mut head = [0u8; 2];
         reader.read_exact(&mut head)?;
@@ -149,31 +145,74 @@ pub fn receive(reader: &mut impl Read) -> io::Result<Received> {
         } else {
             None
         };
-        let length = usize::try_from(length)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "a frame too long"))?;
-        let mut payload = vec![0u8; length];
-        reader.read_exact(&mut payload)?;
-        if let Some(mask) = mask {
-            for (index, byte) in payload.iter_mut().enumerate() {
-                *byte ^= mask[index % 4];
+        if opcode & CONTROL != 0 {
+            // A control frame stands alone, between the fragments of a
+            // message or not.
+            if length > bound {
+                skip(reader, length)?;
+                continue;
+            }
+            let payload = payload(reader, length, mask)?;
+            match opcode {
+                CLOSE => return Ok(Received::Closed),
+                PING => return Ok(Received::Ping(payload)),
+                PONG => return Ok(Received::Pong),
+                _ => continue,
             }
         }
-        match opcode {
-            CLOSE => return Ok(Received::Closed),
-            PING => return Ok(Received::Ping(payload)),
-            PONG => return Ok(Received::Pong),
-            TEXT | CONTINUATION => {
-                message.extend_from_slice(&payload);
-                if last {
-                    let text = String::from_utf8(message).map_err(|_| {
-                        io::Error::new(io::ErrorKind::InvalidData, "a message that is not text")
-                    })?;
-                    return Ok(Received::Text(text));
-                }
+        let held = u64::try_from(message.len()).unwrap_or(u64::MAX);
+        let whole = held.saturating_add(length);
+        match dropped {
+            Some(stated) => {
+                skip(reader, length)?;
+                dropped = Some(stated.saturating_add(length));
             }
-            _ => {}
+            None if whole > bound => {
+                skip(reader, length)?;
+                message = Vec::new();
+                dropped = Some(whole);
+            }
+            None => message.extend(payload(reader, length, mask)?),
+        }
+        match (opcode, last, dropped) {
+            (TEXT | CONTINUATION, true, Some(stated)) => return Ok(Received::Oversized(stated)),
+            (TEXT | CONTINUATION, true, None) => {
+                let text = String::from_utf8(message).map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "a message that is not text")
+                })?;
+                return Ok(Received::Text(text));
+            }
+            (TEXT | CONTINUATION, false, _) => {}
+            // A data frame of a kind this connection does not use.
+            _ => {
+                message.truncate(usize::try_from(held).unwrap_or(0));
+            }
         }
     }
+}
+
+/// The payload of a frame, `length` bytes long and within the bound, read
+/// and unmasked.
+fn payload(reader: &mut impl Read, length: u64, mask: Option<[u8; 4]>) -> io::Result<Vec<u8>> {
+    let mut payload = Vec::new();
+    reader.by_ref().take(length).read_to_end(&mut payload)?;
+    if u64::try_from(payload.len()).unwrap_or(u64::MAX) < length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    if let Some(mask) = mask {
+        for (index, byte) in payload.iter_mut().enumerate() {
+            *byte ^= mask[index % 4];
+        }
+    }
+    Ok(payload)
+}
+
+/// `length` bytes read and dropped, none of them kept.
+fn skip(reader: &mut impl Read, length: u64) -> io::Result<()> {
+    if io::copy(&mut reader.by_ref().take(length), &mut io::sink())? < length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(())
 }
 
 /// Writes the frame whole.

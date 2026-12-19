@@ -18,19 +18,45 @@
 //!   outcome carries something;
 //! - Codex refuses with a JSON-RPC error: the emission's `Un…` outcome,
 //!   carrying Codex's error code, and no other number;
-//! - the Server cannot be reached, or does not take the upgrade: no outcome,
+//! - the Server cannot be reached, does not take the upgrade, or the
+//!   emission's time is spent before its request is written: no outcome,
 //!   `Unobserved.Rejected.Unadmitted`, as nothing was done;
 //! - the connection breaks after the request was written, the answer cannot
-//!   be read, or it does not come within the Server's time: no outcome,
+//!   be read, or it does not come within the emission's time: no outcome,
 //!   `Unobserved.Unanswered`, as the call may have been made.
+//!
+//! One emission has one time, the Server's Milliseconds, from its beginning:
+//! every call it makes, the opening of a connection among them, shares it
+//! ([`Deadline`]), so an emission of two calls, or of many pages, takes no
+//! longer than its Server's time.
 
 pub mod connection;
 pub mod emitting;
 pub mod framing;
 pub mod rollout;
 
+use std::time::{Duration, Instant};
+
 /// A time carried in the Signal, as the operating system waits for it; one
 /// below zero is none.
 pub(crate) fn duration(milliseconds: &capsule::signal::Milliseconds) -> std::time::Duration {
     std::time::Duration::from_millis(u64::try_from(milliseconds.0).unwrap_or(0))
+}
+
+/// When one emission's time ends: every read, write and connect it makes is
+/// bounded by what is left of it. A Server's time of zero or less leaves
+/// nothing: no call to it is begun, and nothing is done.
+#[derive(Clone, Copy, Debug)]
+pub struct Deadline(Instant);
+
+impl Deadline {
+    /// The deadline of an emission to the Server, begun now.
+    pub fn of(server: &crate::signal::Server) -> Self {
+        Self(Instant::now() + duration(&server.milliseconds))
+    }
+
+    /// What is left of the time, where anything is: none once it has passed.
+    pub fn left(&self) -> Option<Duration> {
+        Some(self.0.saturating_duration_since(Instant::now())).filter(|left| !left.is_zero())
+    }
 }

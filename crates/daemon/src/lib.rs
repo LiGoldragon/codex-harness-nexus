@@ -30,9 +30,9 @@
 //! next change of anything else.
 //!
 //! A subscriber is told Subscribed once, then each Changed and Failed. One
-//! that has not yet taken what it was told of a session is given that
-//! session's newest alone, in its place: nothing queues, and no number bounds
-//! what waits for it.
+//! that has not yet taken a change of a session is given that session's
+//! newest change alone, in its place: no change queues, and no number bounds
+//! what waits for it. Every Failed reaches it: a newer one replaces none.
 
 use capsule::signal::{Directory, Model, ModelId};
 use codex_harness::emission::{
@@ -61,7 +61,6 @@ use shared_translator::Caller;
 use signal::{Following, Frame, FrameCapacity};
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
-use std::mem::Discriminant;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
@@ -133,20 +132,6 @@ pub enum Told {
     Failed(Failed_Data),
 }
 
-/// What a subscriber keeps one of at most: the newest of one kind told of
-/// one session.
-type Slot = (SessionId, Discriminant<Told>);
-
-impl Told {
-    fn slot(&self) -> Slot {
-        let session = match self {
-            Told::Changed(observed) => observed.session_id.clone(),
-            Told::Failed(failed) => failed.session_id.clone(),
-        };
-        (session, std::mem::discriminant(self))
-    }
-}
-
 /// Every session kept, as a subscriber holds them: the state a subscription
 /// opens on, which each change to one session folds into.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -178,27 +163,49 @@ impl Following for ObservedSessions {
     }
 }
 
-/// What waits for one subscriber: the newest told of each session, of each
-/// kind, in the order each first came.
+/// What waits for one subscriber, in the order it came: each failure told,
+/// every one, and for each session whose change it has not taken, that
+/// session's newest change alone, in the turn its first came.
 #[derive(Default)]
 struct Waiting {
-    order: VecDeque<Slot>,
-    newest: HashMap<Slot, Told>,
+    order: VecDeque<Queued>,
+    newest: HashMap<SessionId, Observed>,
+}
+
+/// One turn of what waits: a session's newest change, held in `newest`, or
+/// a failure, held whole.
+enum Queued {
+    Changed(SessionId),
+    Failed(Failed_Data),
 }
 
 impl Waiting {
-    /// What is told, in place of what was waiting of the same session and
-    /// kind, which keeps its turn.
+    /// What is told: a change in place of the one of its session that was
+    /// waiting, which keeps its turn; a failure after everything waiting,
+    /// replacing none.
     fn put(&mut self, told: Told) {
-        let slot = told.slot();
-        if self.newest.insert(slot.clone(), told).is_none() {
-            self.order.push_back(slot);
+        match told {
+            Told::Changed(observed) => {
+                let session = observed.session_id.clone();
+                if self.newest.insert(session.clone(), observed).is_none() {
+                    self.order.push_back(Queued::Changed(session));
+                }
+            }
+            Told::Failed(failed) => self.order.push_back(Queued::Failed(failed)),
         }
     }
 
     fn take(&mut self) -> Option<Told> {
-        let slot = self.order.pop_front()?;
-        self.newest.remove(&slot)
+        loop {
+            match self.order.pop_front()? {
+                Queued::Changed(session) => {
+                    if let Some(observed) = self.newest.remove(&session) {
+                        return Some(Told::Changed(observed));
+                    }
+                }
+                Queued::Failed(failed) => return Some(Told::Failed(failed)),
+            }
+        }
     }
 }
 
@@ -450,22 +457,6 @@ impl<Carrying: Emitter> Codex<Carrying> {
         Arc::clone(&self.held.bounds)
     }
 
-    /// The Matrix the Nexus holds now.
-    pub fn matrix(&self) -> Matrix {
-        self.working().matrix.clone()
-    }
-
-    /// Every session kept, as it is now.
-    pub fn observed(&self) -> Vec<Observed> {
-        Self::every(&self.working())
-    }
-
-    /// Every session a loop follows now: one whose Follow is outstanding, or
-    /// is about to be emitted again.
-    pub fn sessions_followed(&self) -> Vec<SessionId> {
-        self.working().loops.keys().cloned().collect()
-    }
-
     fn working(&self) -> MutexGuard<'_, Working> {
         locked(&self.held.working)
     }
@@ -688,8 +679,10 @@ impl<Carrying: Emitter> Codex<Carrying> {
     /// state and its tokens, and each change is published, a failure beside
     /// it. A session whose harness is down has rested; a session whose reset
     /// waited for its next Rested has it now. A reset due whose model has no
-    /// Latest cannot be done: it is reported, and the session's Changed is
-    /// published.
+    /// Latest cannot be done: it leaves `Resets`, which is kept, and it is
+    /// reported on standard error. No Changed tells it, as nothing of the
+    /// session changed: a Changed is published only for what is new, and the
+    /// Notion has no other output that tells a dropped reset.
     fn followed(
         &self,
         session: &SessionId,
@@ -731,7 +724,6 @@ impl<Carrying: Emitter> Codex<Carrying> {
         let up = kept.observed.presence == Presence::Up;
         let resettable = kept.observed.state.resettable();
         let reset = (up && resettable).then(|| (kept.socket.clone(), kept.observed.model.clone()));
-        let observed = kept.observed.clone();
         let waiting = working
             .matrix
             .resets
@@ -766,14 +758,11 @@ impl<Carrying: Emitter> Codex<Carrying> {
                     );
                 }
             }
-            Some((_, _, None)) => {
-                eprintln!(
-                    "Codex Harness Nexus could not reset the harness of {}: {:?}",
-                    session.0,
-                    Output::Unlaunchable
-                );
-                self.publish(Told::Changed(observed));
-            }
+            Some((_, _, None)) => eprintln!(
+                "Codex Harness Nexus drops the reset kept for {}: {:?}, its model has no Latest",
+                session.0,
+                Output::Unlaunchable
+            ),
             None => {}
         }
         if up {
@@ -784,9 +773,10 @@ impl<Carrying: Emitter> Codex<Carrying> {
     }
 
     /// The harness of a session taken down and brought up again on the same
-    /// session, its tools loaded anew. A harness taken down and not brought
-    /// up again is down: the session is Down, kept and published by its
-    /// Changed, and the reset answers how the resume failed.
+    /// session, its tools loaded anew, then its Follow, where no loop follows
+    /// it. A harness taken down and not brought up again is down: the
+    /// session is Down, kept and published by its Changed, and the reset
+    /// answers how the resume failed.
     fn reset(
         &self,
         server: Server,
@@ -807,7 +797,10 @@ impl<Carrying: Emitter> Codex<Carrying> {
             model,
             model_id,
         })) {
-            Ok(Resuming_Data::Resumed) => return Ok(()),
+            Ok(Resuming_Data::Resumed) => {
+                self.refollowed(&mut self.working(), &session);
+                return Ok(());
+            }
             Ok(Resuming_Data::Unresumed(code)) => Output::Refused(code),
             Err(unobserved) => unobserved,
         };
@@ -815,6 +808,18 @@ impl<Carrying: Emitter> Codex<Carrying> {
         self.presented(&mut working, &session, Presence::Down);
         self.keep(&mut working);
         Err(unresumed)
+    }
+
+    /// The session's Follow, emitted after its harness was brought up again,
+    /// where no loop follows it: the session still kept and its harness up.
+    /// A loop that follows it already goes on.
+    fn refollowed(&self, working: &mut Working, session: &SessionId) {
+        let up = working
+            .kept(session)
+            .is_some_and(|kept| kept.observed.presence == Presence::Up);
+        if up && !working.loops.contains_key(session) {
+            self.follow(working, session);
+        }
     }
 
     /// A session's Server, Model and the id its Model is started with, if its
@@ -1035,7 +1040,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
     /// A subscription is answered with a stream, which the public serving
     /// opens; asked for once, it is every session as it is now.
     fn subscribe(&self) -> Result<Vec<Observed>, Output> {
-        Ok(self.observed())
+        Ok(Self::every(&self.working()))
     }
 
     fn send(&self, send: &Send_Data) -> Result<(), Output> {
@@ -1118,7 +1123,9 @@ impl<Carrying: Emitter> Codex<Carrying> {
 /// it lives. The file is written first: one that cannot be written is
 /// reported, answered `Unconfigured`, and nothing changes. A Follow time of
 /// zero or less is not kept: it is reported, answered `Unconfigured`, and
-/// nothing changes.
+/// nothing changes. A Server time of zero or less is kept, as the Notion
+/// draws no refusal of it, and reported: every call to that Server is
+/// bounded by it, so none is begun.
 impl<Carrying: Emitter> codex_harness::meta::Answering for Codex<Carrying> {
     fn configure(&self, set: &Set) -> Result<Set, codex_harness::meta::Output> {
         if let Set::FollowTime(milliseconds) = set {
@@ -1128,6 +1135,14 @@ impl<Carrying: Emitter> codex_harness::meta::Answering for Codex<Carrying> {
                     milliseconds.0
                 );
                 return Err(codex_harness::meta::Output::Unconfigured);
+            }
+        }
+        if let Set::Server(server) = set {
+            if server.milliseconds.0 <= 0 {
+                eprintln!(
+                    "Codex Harness Nexus keeps a Server time of {}, zero or less, on {}: it leaves no call any time, so every emission to it is Unadmitted at once",
+                    server.milliseconds.0, server.socket.0
+                );
             }
         }
         let mut working = self.working();

@@ -1,7 +1,10 @@
 //! The Matrix and the file it is kept in. A session outlives a restart of the
 //! Nexus, so the whole Matrix is one archive in the place's state directory:
 //! the configuration tool writes the first one, where there is none, and
-//! from then on the Nexus alone writes it, whole, at each change. How far
+//! from then on the Nexus alone writes it, whole, at each change. Each
+//! stages its bytes in a file of its own beside it: the Nexus in
+//! `<file>.next`, the tool in `<file>.<its process id>`, so neither touches
+//! the other's. How far
 //! each session's rollout was read is written with the next change of
 //! anything else.
 //!
@@ -176,21 +179,47 @@ impl MatrixFile {
 
     /// The Matrix archived whole beside the path, then renamed over it, so a
     /// reader sees the old file or the new and never half of one. The Nexus
-    /// alone writes so.
+    /// alone writes so, staging in `<file>.next`, which is the Nexus's alone.
     pub fn write(&self, matrix: &Matrix) -> Result<(), MatrixFileError> {
-        let next = self.beside(matrix)?;
+        let next = self.beside(".next");
+        self.staged(
+            &next,
+            matrix,
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true),
+        )?;
         std::fs::rename(&next, &self.path).map_err(|error| self.unreachable(error))
     }
 
-    /// The first Matrix of a place, written only where there is none: archived
-    /// whole beside the path, then linked to it, which the file system
-    /// refuses where a file is there, `Present`. A Follow time of zero or
-    /// less is refused, `FollowTimeNotKept`, and nothing is written.
+    /// The first Matrix of a place, written only where there is none. A file
+    /// there is found first, `Present`, and nothing is written; a Follow time
+    /// of zero or less is refused, `FollowTimeNotKept`, and nothing is
+    /// written. The Matrix is archived whole in a file of this writer's own
+    /// beside the path, named after its process and made new, never the
+    /// Nexus's `.next`, so a Nexus writing at the same time loses nothing;
+    /// then linked to the path, which the file system refuses where a file
+    /// came there meanwhile, `Present`; then the file of its own is removed.
     pub fn create(&self, matrix: &Matrix) -> Result<(), MatrixFileError> {
         self.follow_time_kept(matrix)?;
-        let next = self.beside(matrix)?;
-        let linked = std::fs::hard_link(&next, &self.path);
-        let _ = std::fs::remove_file(&next);
+        self.absent()?;
+        let own = self.beside(&format!(".{}", std::process::id()));
+        if let Err(error) = self.staged(
+            &own,
+            matrix,
+            std::fs::OpenOptions::new().write(true).create_new(true),
+        ) {
+            // A file of that name that was there already is not this
+            // writer's, and is left as it is.
+            if !matches!(&error, MatrixFileError::Unreachable { error, .. } if error.kind() == std::io::ErrorKind::AlreadyExists)
+            {
+                let _ = std::fs::remove_file(&own);
+            }
+            return Err(error);
+        }
+        let linked = std::fs::hard_link(&own, &self.path);
+        let _ = std::fs::remove_file(&own);
         match linked {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -202,22 +231,52 @@ impl MatrixFile {
         }
     }
 
-    /// The Matrix archived whole and synced in the file beside the path.
-    fn beside(&self, matrix: &Matrix) -> Result<PathBuf, MatrixFileError> {
+    /// Nothing at the path, of any kind: a file there, or anything else, is
+    /// `Present`.
+    fn absent(&self) -> Result<(), MatrixFileError> {
+        match std::fs::symlink_metadata(&self.path) {
+            Ok(_) => Err(MatrixFileError::Present {
+                path: self.path.clone(),
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(self.unreachable(error)),
+        }
+    }
+
+    /// The path beside the Matrix file's, with what is given after its name.
+    fn beside(&self, after: &str) -> PathBuf {
+        let mut beside = self.path.clone().into_os_string();
+        beside.push(after);
+        PathBuf::from(beside)
+    }
+
+    /// The Matrix archived whole, then written and synced in the file beside
+    /// the path, opened as `opening` says.
+    fn staged(
+        &self,
+        staging: &Path,
+        matrix: &Matrix,
+        opening: &std::fs::OpenOptions,
+    ) -> Result<(), MatrixFileError> {
         let archive = matrix
             .signalize()
             .map_err(|error| MatrixFileError::Unarchived {
                 path: self.path.clone(),
                 error: error.to_string(),
             })?;
-        let mut next = self.path.clone().into_os_string();
-        next.push(".next");
-        let next = PathBuf::from(next);
-        let mut file = std::fs::File::create(&next).map_err(|error| self.unreachable(error))?;
+        let mut file = opening
+            .open(staging)
+            .map_err(|error| self.unreachable_at(staging, error))?;
         file.write_all(archive.bytes())
             .and_then(|()| file.sync_all())
-            .map_err(|error| self.unreachable(error))?;
-        Ok(next)
+            .map_err(|error| self.unreachable_at(staging, error))
+    }
+
+    fn unreachable_at(&self, path: &Path, error: std::io::Error) -> MatrixFileError {
+        MatrixFileError::Unreachable {
+            path: path.to_path_buf(),
+            error,
+        }
     }
 
     fn unreachable(&self, error: std::io::Error) -> MatrixFileError {

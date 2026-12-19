@@ -12,9 +12,14 @@
 //! A Follow time of zero or less is refused, and nothing is written: the
 //! Nexus would not start from it.
 //!
+//! A Server time of zero or less is written, as the Nexus keeps one, and
+//! reported: it leaves no call to that Server any time.
+//!
 //! Only the Nexus writes over its Matrix file. Where a file is there, of any
-//! format, this tool refuses and writes nothing; every change after the
-//! first is a Configure on the Nexus's meta socket. A place whose file is of
+//! format, this tool refuses and writes nothing, before it writes anything
+//! of its own; its own bytes are staged in a file named after its process,
+//! never the Nexus's, so a Nexus writing at the same time loses nothing.
+//! Every change after the first is a Configure on the Nexus's meta socket. A place whose file is of
 //! an earlier format is given a new one here once that file is taken away.
 use codex_harness::matrix::Configuration;
 use codex_harness_nexus_wire::matrix_file::{Matrix, MatrixFile};
@@ -29,6 +34,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let configuration =
         shared_translator::decode::<Configuration>(&text, &mut ValidTextBudget::MAXIMUM.budget())
             .map_err(|error| format!("not a Configuration: {error:?}"))?;
+    if configuration.server.milliseconds.0 <= 0 {
+        eprintln!(
+            "a Server time of {}, zero or less, leaves no call to {} any time",
+            configuration.server.milliseconds.0, configuration.server.socket.0
+        );
+    }
     // Refused as the file tells it: a file there, or a Follow time of zero
     // or less.
     MatrixFile::at(path)

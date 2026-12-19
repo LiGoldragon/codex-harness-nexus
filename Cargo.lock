@@ -78,7 +78,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "codex-harness-contract"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "capsule-contract",
  "datom-codec",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-translator"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "codex-harness-contract",
  "codex-harness-nexus-wire",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-wire"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",

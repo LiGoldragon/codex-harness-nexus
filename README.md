@@ -1,6 +1,6 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.2: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.2.3: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
 Notion codex-harness-nexus 1.6.0 and harness-nexus 1.4.0, on the Capsule's
@@ -71,10 +71,13 @@ codex-harness-meta 'Configure.FollowTime.0'
 Unconfigured
 ```
 
-A Server is the socket sessions are started on and how long a call to it may
-take, in milliseconds: a call that outlasts it is `Unobserved.Unanswered`. A
-session kept stays on the socket it was started on; the time is the one
-configured now. The Follow time is how long one Follow waits for a session's
+A Server is the socket sessions are started on and how long an emission to
+it may take, in milliseconds: every call the emission makes, the connect
+among them, shares that one time, and a call that outlasts it is
+`Unobserved.Unanswered` and its connection is opened anew. A time of zero or
+less is kept and reported: it leaves no call any time, so every emission to
+that Server is `Unadmitted` at once. A session kept stays on the socket it
+was started on; the time is the one configured now. The Follow time is how long one Follow waits for a session's
 rollout to grow before it answers Quiet, and only a time above zero is kept:
 one of zero or less is `Unconfigured`. A Configure whose file cannot be
 written is `Unconfigured` too, and nothing changes. A Follow whose rollout is
@@ -104,7 +107,7 @@ Unlaunchable
 |---|---|
 | `crates/contract` | `codex-harness-contract` (lib `codex_harness`): the public `signal`, the `meta` signal, the `matrix` and the `emission`, each generated whole from its Ethos; under `codex`, every Codex and rollout word: the WebSocket framing, the lasting connection, the rollout follower and the `Emittable` of each emission |
 | `crates/wire` | the Nexus's name and sockets, and the Matrix and the file it is kept in |
-| `crates/daemon` | `codex-harness-nexus`: the Matrix behind a mutex, answered over the two sockets, a loop per session that is up, every effect an emission, and each subscriber's mailbox of the newest told of each session |
+| `crates/daemon` | `codex-harness-nexus`: the Matrix behind a mutex, answered over the two sockets, a loop per session that is up, every effect an emission, and each subscriber's mailbox: the newest change of each session, and every failure |
 | `crates/translator` | `CodexHarnessTranslator` and the bins `codex-harness`, `codex-harness-meta`, `codex-harness-translator`, `codex-harness-pair`, `codex-harness-place` and `codex-harness-configuration` |
 | (dependencies) | `harness`: harness-nexus-library 1.0.2 (`1baa0d9`); `capsule`, `loom` and `message`: the Capsule's contract and its stand-ins, git dependencies on capsule-nexus 1.2.3 (`7710542`, branch notion-capsule) |
 
@@ -145,8 +148,10 @@ and one on a socket that gives no list is Down. Each session Up is followed
 from where its rollout was read.
 
 The tool writes a Matrix file only where there is none; where one is there it
-refuses and writes nothing, and every change after the first is a Configure on
-meta: only the Nexus writes over its file. A Matrix file of an earlier format
+refuses before it writes anything, and every change after the first is a
+Configure on meta: only the Nexus writes over its file. The tool stages its
+bytes in a file of its own, never the Nexus's, so a tool run against a
+running Nexus touches nothing of it. A Matrix file of an earlier format
 is refused when the Nexus opens it, and the Nexus does not start: take the
 old file away and write a new one with the tool, both times set there.
 

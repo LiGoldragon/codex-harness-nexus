@@ -8,9 +8,9 @@
 //! rows mean, and drops the rows.
 //!
 //! A rollout is found one way: the transcripts are walked for the file whose
-//! name ends in the session's id. Once found, its path is remembered for the
-//! translator's life, and every later Follow of the session watches that
-//! file alone. While it is not found, what is watched is what it can be
+//! name ends in the session's id. Once found, its path is remembered until
+//! Codex lets the session's thread go, unloaded or archived, and every later
+//! Follow of the session watches that file alone. While it is not found, what is watched is what it can be
 //! created in: the transcripts and every year, month and day under them, the
 //! newest and the older, so a rollout created under any day is seen.
 //!
@@ -31,9 +31,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+/// How Codex lays its rollouts out under the transcripts, words of its own
+/// interface written once, here: a directory for each of the year, the month
+/// and the day, and in the day's, `rollout-<timestamp>-<thread id>.jsonl`.
 /// How many directories below the transcripts a rollout lies: the year, the
 /// month and the day.
 const DEPTH: usize = 3;
+/// How a rollout's name begins.
+const ROLLOUT_HEAD: &str = "rollout-";
+/// How a rollout's name ends, after its thread's id.
+const ROLLOUT_TAIL: &str = ".jsonl";
 
 /// What a rollout told, from an offset: the events its new rows mean, and the
 /// offset after the last whole line read.
@@ -146,8 +153,8 @@ pub fn events(lines: &str) -> Vec<Event> {
         .collect()
 }
 
-/// The rollouts found, for the translator's life: each by the transcripts it
-/// lies under and the session it is of.
+/// The rollouts found, each by the transcripts it lies under and the session
+/// it is of, until Codex lets the session's thread go.
 fn remembered() -> MutexGuard<'static, HashMap<(String, String), PathBuf>> {
     static REMEMBERED: OnceLock<Mutex<HashMap<(String, String), PathBuf>>> = OnceLock::new();
     REMEMBERED
@@ -156,13 +163,11 @@ fn remembered() -> MutexGuard<'static, HashMap<(String, String), PathBuf>> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The rollout remembered for the session under the transcripts: the one a
-/// Follow found, which every later Follow of the session watches alone; none
-/// before it is found, or after it could no longer be read.
-pub fn remembered_rollout(transcripts: &str, session: &str) -> Option<PathBuf> {
-    remembered()
-        .get(&(transcripts.to_owned(), session.to_owned()))
-        .cloned()
+/// No rollout of the session remembered any more, under any transcripts:
+/// Codex let its thread go, unloaded or archived. A later Follow of it finds
+/// its rollout again.
+pub fn forget(session: &str) {
+    remembered().retain(|(_, remembered), _| remembered != session);
 }
 
 /// The directories that lie under `root`, `depth` levels down at most, and
@@ -185,7 +190,7 @@ fn tree(root: &Path, depth: usize) -> Vec<PathBuf> {
 /// transcripts whose name ends in the session's id. The one way a rollout is
 /// found.
 fn found(transcripts: &Path, session: &str) -> Option<PathBuf> {
-    let ending = format!("-{session}.jsonl");
+    let ending = format!("-{session}{ROLLOUT_TAIL}");
     tree(transcripts, DEPTH)
         .into_iter()
         .filter_map(|directory| std::fs::read_dir(directory).ok())
@@ -195,7 +200,7 @@ fn found(transcripts: &Path, session: &str) -> Option<PathBuf> {
             entry
                 .file_name()
                 .to_str()
-                .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(&ending))
+                .is_some_and(|name| name.starts_with(ROLLOUT_HEAD) && name.ends_with(&ending))
         })
         .map(|entry| entry.path())
 }
@@ -214,6 +219,16 @@ fn creatable(transcripts: &Path) -> io::Result<Vec<PathBuf>> {
             .ok_or_else(|| io::ErrorKind::NotFound.into());
     }
     Ok(tree(transcripts, DEPTH))
+}
+
+/// What is watched for one wait: a watch of its own, made anew for each
+/// wait, so what woke the last one is never read; it is dropped with it.
+fn watching(watched: &[PathBuf], flags: inotify::WatchFlags) -> io::Result<OwnedFd> {
+    let watching = inotify::init(inotify::CreateFlags::CLOEXEC)?;
+    for path in watched {
+        inotify::add_watch(&watching, path, flags)?;
+    }
+    Ok(watching)
 }
 
 /// Blocks until the kernel says something happened under what is watched,
@@ -240,8 +255,6 @@ fn wait(
     {
         return Ok(Err(Unwatched::Broken));
     }
-    let mut events = [0u8; 4096];
-    rustix::io::read(watching, &mut events)?;
     Ok(Ok(()))
 }
 
@@ -259,17 +272,13 @@ fn rollout(
         return Ok(Ok(path.clone()));
     }
     let root = Path::new(transcripts);
-    let watching = inotify::init(inotify::CreateFlags::CLOEXEC)?;
     loop {
         // Watched before it is looked for, so what is created between the
         // two is not missed.
-        for directory in creatable(root)? {
-            inotify::add_watch(
-                &watching,
-                &directory,
-                inotify::WatchFlags::CREATE | inotify::WatchFlags::MOVED_TO,
-            )?;
-        }
+        let watching = watching(
+            &creatable(root)?,
+            inotify::WatchFlags::CREATE | inotify::WatchFlags::MOVED_TO,
+        )?;
         if let Some(path) = found(root, session) {
             remembered().insert(key, path.clone());
             return Ok(Ok(path));
@@ -306,10 +315,10 @@ fn grown(
     breaking: Option<BorrowedFd<'_>>,
     deadline: Instant,
 ) -> io::Result<Watched> {
-    let watching = inotify::init(inotify::CreateFlags::CLOEXEC)?;
+    let watched = [path.to_path_buf()];
     loop {
         // Watched before it is measured, as the directories are.
-        inotify::add_watch(&watching, path, inotify::WatchFlags::MODIFY)?;
+        let watching = watching(&watched, inotify::WatchFlags::MODIFY)?;
         if let Some(lines) = whole_lines(path, offset.0)? {
             let read = i64::try_from(lines.len()).unwrap_or(i64::MAX);
             return Ok(Watched::Grown(Followed {
