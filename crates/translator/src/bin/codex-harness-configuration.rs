@@ -3,7 +3,7 @@
 //!
 //! `codex-harness-configuration <file> '<Configuration datom>'`, for example
 //! `codex-harness-configuration ~/.local/state/nexus/main/codex-harness-matrix.signal
-//! '{ { /run/user/1000/codex.sock 60000 } /home/li/.codex/sessions [ { Fable.Low claude-fable-5-2 } … { Terra.Low gpt-6.1-terra } ] 60000 }'`:
+//! '{ { /run/user/1000/codex.sock 60000 } /home/li/.codex/sessions [ { Fable.Low claude-fable-5-2 } … { Terra.Low gpt-6.1-terra } ] 600000 }'`:
 //! the Server, its socket and how long a call to it may take; the
 //! transcripts; the Latests, each a model at any one of its efforts and its
 //! id, one for a model's variant at most (the last written stands), a model

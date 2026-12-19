@@ -8,26 +8,38 @@
 //! A session whose harness is up has one Follow outstanding: a loop on a
 //! thread of its own emits it, carrying the Follow time configured now,
 //! applies the events it answers with, and emits it again while the
-//! session's harness is up and the session is kept. A Follow whose time
-//! passes with no growth answers Quiet: nothing changes, and the loop goes on
-//! or ends as the session stands, so no Follow waits longer than its time.
-//! Each loop has an epoch; a Stop, an End, a Resume or a List that finds the
-//! harness gone makes the loop's epoch stale, and a Follow that answers late
-//! is dropped unread, to be read again from the offset kept. A Follow that
-//! goes unanswered tells that the connection that held the session's thread
-//! broke, or that the translator is gone: the session's harness is down, and
-//! that is kept and published at once.
+//! session's harness is up and the session is kept. Growth is answered at
+//! once; a Follow whose time passes with no growth answers Quiet: nothing
+//! changes, and the loop goes on or ends as the session stands, so the Follow
+//! time bounds only how long a Follow outlasts a session let go. Each loop
+//! has an epoch; a Stop, an End, a Resume or a List that finds the harness
+//! gone makes the loop's epoch stale, and a Follow that answers late is
+//! dropped unread, to be read again from the offset kept. A Follow that ends
+//! with no outcome tells that the connection that held the session's thread
+//! is gone, or that the translator is: the session's harness is down, and
+//! that is kept and published at once. A Follow that ends Unfollowed ends its
+//! loop, the harness still up, and the next List, Resume, HarnessReset or
+//! Configure.Transcripts follows the session again.
+//!
+//! The inputs that act on one session's harness (Stop, Resume, HarnessReset,
+//! End, Send, Interrupt), and a reset kept that comes due, are made in the
+//! session's turn, one after another: a Stop or an End that crosses a reset
+//! holds, and a Send goes to the harness brought up. A session is Working
+//! from the Nexus's own Sent, so a reset kept waits out the turn it began.
 //!
 //! At its start, before any input is answered, the Nexus asks each socket a
 //! session is kept on which sessions are loaded, as a List does: a session is
-//! Up only where Codex lists it loaded, and a socket that gives no list
-//! leaves its sessions Down. Its translator is started beside it, and may
-//! not listen yet: an emission no translator took is emitted again, after
-//! the admission's retry delay, until one takes it.
+//! Up where Codex lists it loaded, Down where it does not; a socket that
+//! cannot be reached loads nothing, so its sessions are Down, and one that
+//! refuses or gives no answer in time leaves its sessions as they were. Then
+//! each session's rows after the offset written are read again. Its
+//! translator is started beside it, and may not listen yet: an emission no
+//! translator took is emitted again, after the admission's retry delay,
+//! until one takes it.
 //!
-//! The Matrix is kept whole in its file only when it tells more than the file
-//! does beyond the offsets: how far each rollout was read is written with the
-//! next change of anything else.
+//! The Matrix is kept whole in its file only for what cannot be read again:
+//! a session kept or kept no more, its harness up or down, a reset kept or
+//! done, a Configure. A row moves the Matrix in memory alone.
 //!
 //! A subscriber is told Subscribed once, then each Changed and Failed. One
 //! that has not yet taken a change of a session is given that session's
@@ -54,7 +66,7 @@ use codex_harness_nexus_wire::{CodexHarnessNexus, ValidAdmission};
 use futures_util::stream::{self, StreamExt};
 use harness::{Event, Offset, SessionId, State, Tokens, WorkId};
 use nexus_serving::{
-    EmissionLane, Emitting, MetaAnswering, PeerAdmitting, PublicServing, Reply,
+    EmissionLane, Emitting, MetaAnswering, PeerAdmitting, PublicServing, Rejection, Reply,
     SubscriptionClosing, TransportBounded, Unobserved,
 };
 use shared_translator::Caller;
@@ -276,6 +288,36 @@ fn locked<Held>(mutex: &Mutex<Held>) -> MutexGuard<'_, Held> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Each session's turn: the inputs that act on one session's harness, and a
+/// reset kept that comes due, take it, one after another, so none crosses
+/// another. A turn is taken before the Matrix's lock, and never while that
+/// lock is held.
+#[derive(Default)]
+struct Turns {
+    held: Mutex<HashMap<SessionId, Arc<Mutex<()>>>>,
+}
+
+impl Turns {
+    fn of(&self, session: &SessionId) -> Arc<Mutex<()>> {
+        Arc::clone(locked(&self.held).entry(session.clone()).or_default())
+    }
+
+    /// The turn of a session kept no more is forgotten: whoever waits on it
+    /// finds the session unknown.
+    fn forget(&self, session: &SessionId) {
+        locked(&self.held).remove(session);
+    }
+}
+
+/// What a socket's list tells of the sessions kept on it.
+enum SocketListing {
+    /// The sessions loaded there: each kept on it is Up where it is listed,
+    /// Down where it is not. A socket that cannot be reached loads nothing.
+    Loaded(Vec<SessionId>),
+    /// It refused, or gave no answer: its sessions are as they were.
+    Untold,
+}
+
 /// What the Nexus holds, what its file holds, and what it keeps of the
 /// loops that follow.
 struct Working {
@@ -351,6 +393,7 @@ impl Working {
 
 struct Held<Carrying> {
     working: Mutex<Working>,
+    turns: Turns,
     subscribers: Subscribers,
     emitter: Carrying,
     matrix_file: MatrixFile,
@@ -423,6 +466,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
                     loops: HashMap::new(),
                     last_epoch: 0,
                 }),
+                turns: Turns::default(),
                 subscribers: Subscribers::default(),
                 emitter,
                 matrix_file,
@@ -432,12 +476,13 @@ impl<Carrying: Emitter> Codex<Carrying> {
     }
 
     /// The Nexus's start, before any input is answered: `LoadedList` to each
-    /// socket a session is kept on, each session made Up where Codex lists
-    /// it loaded and Down where it does not, and each that is Up followed
-    /// from the offset kept. A socket that gives no list, refusing or not
-    /// reached, is reported and lists nothing: its sessions are Down. The
-    /// translator is started beside the Nexus and may not listen yet, so
-    /// each `LoadedList` is emitted until a translator takes it.
+    /// socket a session is kept on, as a List asks it, each session that is
+    /// Up then followed from the offset written. Then each session's rows
+    /// after the offset written are read again, so it comes to the state it
+    /// had: one Down is followed once, as an adopted one is, its rows read
+    /// and then rested. The translator is started beside the Nexus and may
+    /// not listen yet, so each `LoadedList` is emitted until a translator
+    /// takes it.
     pub fn begin(&self) {
         let loaded = self
             .servers_kept()
@@ -450,6 +495,18 @@ impl<Carrying: Emitter> Codex<Carrying> {
             })
             .collect();
         self.listed(loaded);
+        let mut working = self.working();
+        let unfollowed: Vec<SessionId> = working
+            .matrix
+            .sessions
+            .0
+            .iter()
+            .map(|kept| kept.observed.session_id.clone())
+            .filter(|session| !working.loops.contains_key(session))
+            .collect();
+        for session in unfollowed {
+            self.follow(&mut working, &session);
+        }
     }
 
     /// The bounds its public socket is served within.
@@ -472,12 +529,12 @@ impl<Carrying: Emitter> Codex<Carrying> {
     }
 
     /// The Matrix kept whole where it lives, beside and then renamed, where it
-    /// tells more than the file does beyond the offsets; the offsets alone
-    /// are written with the next change of anything else. A Matrix that
-    /// cannot be written is reported, and the Nexus goes on with it as it is
-    /// held.
+    /// tells what cannot be read again: a session kept or kept no more, its
+    /// harness up or down, a reset kept or done. A row writes no file; the
+    /// rows are written with the next such change. A Matrix that cannot be
+    /// written is reported, and the Nexus goes on with it as it is held.
     fn keep(&self, working: &mut Working) {
-        if !working.matrix.changed_beyond_offsets(&working.written) {
+        if !working.matrix.changed_beyond_rows(&working.written) {
             return;
         }
         match self.held.matrix_file.write(&working.matrix) {
@@ -539,27 +596,38 @@ impl<Carrying: Emitter> Codex<Carrying> {
             .collect()
     }
 
-    /// The sessions a socket lists loaded. One that cannot be listed,
-    /// refusing or not reached, is reported and lists nothing.
-    fn loaded(server: Server, listed: Result<Listing_Data, Output>) -> (Socket, Vec<SessionId>) {
-        let sessions = match listed {
-            Ok(Listing_Data::Loaded(sessions)) => sessions,
-            unlisted => {
+    /// What a socket's list tells: the sessions loaded there; nothing loaded
+    /// where the socket cannot be reached (`Unadmitted`: the translator could
+    /// not open it, within the time), reported; nothing told where it
+    /// refused, gave no answer in time, or the emission went otherwise
+    /// unobserved, reported, and its sessions are as they were.
+    fn loaded(server: Server, listed: Result<Listing_Data, Output>) -> (Socket, SocketListing) {
+        let listing = match listed {
+            Ok(Listing_Data::Loaded(sessions)) => SocketListing::Loaded(sessions),
+            Err(Output::Unobserved(Unobserved::Rejected(Rejection::Unadmitted))) => {
                 eprintln!(
-                    "Codex Harness Nexus lists nothing loaded on {}: {unlisted:?}",
+                    "Codex Harness Nexus cannot reach {}: nothing is loaded there",
                     server.socket.0
                 );
-                Vec::new()
+                SocketListing::Loaded(Vec::new())
+            }
+            untold => {
+                eprintln!(
+                    "Codex Harness Nexus is told nothing loaded on {}, and its sessions are as they were: {untold:?}",
+                    server.socket.0
+                );
+                SocketListing::Untold
             }
         };
-        (server.socket, sessions)
+        (server.socket, listing)
     }
 
     /// Each session made Up where its socket lists it loaded, Down where it
-    /// does not, with what follows from it; a session on a socket that was
-    /// not asked is left as it is. The Matrix is kept, and every session
-    /// told as it is now.
-    fn listed(&self, loaded: Vec<(Socket, Vec<SessionId>)>) -> Vec<Observed> {
+    /// does not, and as it was where its socket told nothing, with what
+    /// follows from it: one Up and not followed is followed again. A session
+    /// on a socket that was not asked is left as it is. The Matrix is kept,
+    /// and every session told as it is now.
+    fn listed(&self, loaded: Vec<(Socket, SocketListing)>) -> Vec<Observed> {
         let mut working = self.working();
         let held: Vec<(SessionId, Socket)> = working
             .matrix
@@ -569,18 +637,50 @@ impl<Carrying: Emitter> Codex<Carrying> {
             .map(|kept| (kept.observed.session_id.clone(), kept.socket.clone()))
             .collect();
         for (session, socket) in held {
-            let Some((_, sessions)) = loaded.iter().find(|(listed, _)| *listed == socket) else {
+            let Some((_, listing)) = loaded.iter().find(|(listed, _)| *listed == socket) else {
                 continue;
             };
-            let presence = if sessions.contains(&session) {
-                Presence::Up
-            } else {
-                Presence::Down
+            let presence = match listing {
+                SocketListing::Loaded(sessions) if sessions.contains(&session) => Presence::Up,
+                SocketListing::Loaded(_) => Presence::Down,
+                SocketListing::Untold => match working.kept(&session) {
+                    Some(kept) => kept.observed.presence.clone(),
+                    None => continue,
+                },
             };
             self.presented(&mut working, &session, presence);
         }
         self.keep(&mut working);
         Self::every(&working)
+    }
+
+    /// Each session's presence made again what it is, with what follows from
+    /// it: one Up whose Follow ended on its own is followed again.
+    fn presented_again(&self, working: &mut Working) {
+        let held: Vec<(SessionId, Presence)> = working
+            .matrix
+            .sessions
+            .0
+            .iter()
+            .map(|kept| {
+                (
+                    kept.observed.session_id.clone(),
+                    kept.observed.presence.clone(),
+                )
+            })
+            .collect();
+        for (session, presence) in held {
+            self.presented(working, &session, presence);
+        }
+    }
+
+    /// The session's own turn taken, then `act` done in it: the inputs that
+    /// act on one session's harness, and a reset kept that comes due, are
+    /// made one after another.
+    fn in_turn<Done>(&self, session: &SessionId, act: impl FnOnce() -> Done) -> Done {
+        let turn = self.held.turns.of(session);
+        let _held = locked(&turn);
+        act()
     }
 
     /// A Follow outstanding for the session, on a thread of its own, in place
@@ -652,11 +752,13 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
     }
 
-    /// A Follow of the current loop that ended without events. One that went
-    /// unanswered tells that the connection that held the session's thread
-    /// broke, or that the translator is gone: the session's harness is down,
-    /// kept and published at once. Any other end is reported, and a List that
-    /// finds the session up sets its loop going again.
+    /// A Follow of the current loop that ended without events. One that
+    /// ended with no outcome, in whatever way, tells that the connection that
+    /// held the session's thread is gone, or that the translator is: the
+    /// session's harness is down, kept and published at once, until a List
+    /// finds it loaded. One that ended `Unfollowed` is reported, its harness
+    /// still up, and the next List, Resume, HarnessReset or
+    /// Configure.Transcripts follows it again.
     fn unfollowed(&self, session: &SessionId, epoch: u64, ended: Result<Following_Data, Output>) {
         let mut working = self.working();
         if !working.current(session, epoch) {
@@ -664,7 +766,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
         Self::unfollow(&mut working, session);
         match ended {
-            Err(Output::Unobserved(Unobserved::Unanswered)) => {
+            Err(Output::Unobserved(_)) => {
                 self.presented(&mut working, session, Presence::Down);
                 self.keep(&mut working);
             }
@@ -675,14 +777,11 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
     }
 
-    /// What a Follow answered, applied to the session: each event moves its
-    /// state and its tokens, and each change is published, a failure beside
-    /// it. A session whose harness is down has rested; a session whose reset
-    /// waited for its next Rested has it now. A reset due whose model has no
-    /// Latest cannot be done: it leaves `Resets`, which is kept, and it is
-    /// reported on standard error. No Changed tells it, as nothing of the
-    /// session changed: a Changed is published only for what is new, and the
-    /// Notion has no other output that tells a dropped reset.
+    /// What a Follow answered, applied to the session, taken whole: each
+    /// event moves its state and its tokens, and each change is published, a
+    /// failure beside it. A row writes no file. A session whose harness is
+    /// down has rested. A reset kept for the session is due where the state
+    /// after the last event is Rested: it is done in the session's turn.
     fn followed(
         &self,
         session: &SessionId,
@@ -723,20 +822,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
         let up = kept.observed.presence == Presence::Up;
         let resettable = kept.observed.state.resettable();
-        let reset = (up && resettable).then(|| (kept.socket.clone(), kept.observed.model.clone()));
-        let waiting = working
-            .matrix
-            .resets
-            .0
-            .iter()
-            .position(|waiting| waiting == session);
-        let due = match (reset, waiting) {
-            (Some(due), Some(index)) => {
-                working.matrix.resets.0.remove(index);
-                Some(due)
-            }
-            _ => None,
-        };
+        let due = up && resettable && working.matrix.resets.0.contains(session);
         if !up {
             Self::unfollow(&mut working, session);
         }
@@ -744,26 +830,9 @@ impl<Carrying: Emitter> Codex<Carrying> {
         for told in told {
             self.publish(told);
         }
-        let due = due.map(|(socket, model)| {
-            let model_id = working.model_id(&model);
-            (working.server(&socket), model, model_id)
-        });
-        match due {
-            Some((server, model, Some(model_id))) => {
-                drop(working);
-                if let Err(output) = self.reset(server, session.clone(), model, model_id) {
-                    eprintln!(
-                        "Codex Harness Nexus could not reset the harness of {}: {output:?}",
-                        session.0
-                    );
-                }
-            }
-            Some((_, _, None)) => eprintln!(
-                "Codex Harness Nexus drops the reset kept for {}: {:?}, its model has no Latest",
-                session.0,
-                Output::Unlaunchable
-            ),
-            None => {}
+        drop(working);
+        if due {
+            self.due(session);
         }
         if up {
             Next::Again
@@ -772,11 +841,58 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
     }
 
+    /// A reset kept, come due: done in the session's turn, where it is still
+    /// kept for the session, its harness is up and it rests. A Stop or an
+    /// End that came first holds, and a turn a Send began meanwhile keeps it
+    /// waiting for the next Rested. A reset due whose model has no Latest
+    /// cannot be done: it leaves `Resets`, which is kept, and it is reported
+    /// on standard error. No Changed tells it, as nothing of the session
+    /// changed: a Changed is published only for what is new, and the Notion
+    /// has no other output that tells a dropped reset.
+    fn due(&self, session: &SessionId) {
+        let done = self.in_turn(session, || {
+            let (server, model, model_id) = {
+                let mut working = self.working();
+                let Some(index) = working
+                    .matrix
+                    .resets
+                    .0
+                    .iter()
+                    .position(|waiting| waiting == session)
+                else {
+                    return Ok(());
+                };
+                let placed = working.placed(session)?;
+                if placed.presence == Presence::Down || !placed.state.resettable() {
+                    return Ok(());
+                }
+                working.matrix.resets.0.remove(index);
+                self.keep(&mut working);
+                let Ok(model_id) = placed.launchable() else {
+                    eprintln!(
+                        "Codex Harness Nexus drops the reset kept for {}: {:?}, its model has no Latest",
+                        session.0,
+                        Output::Unlaunchable
+                    );
+                    return Ok(());
+                };
+                (placed.server, placed.model, model_id)
+            };
+            self.reset(server, session.clone(), model, model_id)
+        });
+        if let Err(output) = done {
+            eprintln!(
+                "Codex Harness Nexus could not reset the harness of {}: {output:?}",
+                session.0
+            );
+        }
+    }
+
     /// The harness of a session taken down and brought up again on the same
-    /// session, its tools loaded anew, then its Follow, where no loop follows
-    /// it. A harness taken down and not brought up again is down: the
-    /// session is Down, kept and published by its Changed, and the reset
-    /// answers how the resume failed.
+    /// session, its tools loaded anew, in the session's turn. A harness taken
+    /// down and not brought up again is down: the session is Down, kept and
+    /// published by its Changed, and the reset answers how the resume
+    /// failed.
     fn reset(
         &self,
         server: Server,
@@ -797,10 +913,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
             model,
             model_id,
         })) {
-            Ok(Resuming_Data::Resumed) => {
-                self.refollowed(&mut self.working(), &session);
-                return Ok(());
-            }
+            Ok(Resuming_Data::Resumed) => return Ok(()),
             Ok(Resuming_Data::Unresumed(code)) => Output::Refused(code),
             Err(unobserved) => unobserved,
         };
@@ -808,18 +921,6 @@ impl<Carrying: Emitter> Codex<Carrying> {
         self.presented(&mut working, &session, Presence::Down);
         self.keep(&mut working);
         Err(unresumed)
-    }
-
-    /// The session's Follow, emitted after its harness was brought up again,
-    /// where no loop follows it: the session still kept and its harness up.
-    /// A loop that follows it already goes on.
-    fn refollowed(&self, working: &mut Working, session: &SessionId) {
-        let up = working
-            .kept(session)
-            .is_some_and(|kept| kept.observed.presence == Presence::Up);
-        if up && !working.loops.contains_key(session) {
-            self.follow(working, session);
-        }
     }
 
     /// A session's Server, Model and the id its Model is started with, if its
@@ -927,71 +1028,176 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
         Ok(())
     }
 
+    /// In the session's turn: a Stop that crosses a reset holds, the session
+    /// Down once both are done.
     fn stop(&self, session: &SessionId) -> Result<(), Output> {
-        let placed = self.placed(session)?;
-        match self.emitted(Emission::ThreadUnload(ThreadUnload_Data {
-            server: placed.server,
-            session_id: session.clone(),
-        }))? {
-            Stopping_Data::Stopped => {}
-            Stopping_Data::Unstopped(code) => return Err(Output::Refused(code)),
-        }
-        let mut working = self.working();
-        working.matrix.resets.0.retain(|waiting| waiting != session);
-        self.presented(&mut working, session, Presence::Down);
-        self.keep(&mut working);
-        Ok(())
+        self.in_turn(session, || {
+            let placed = self.placed(session)?;
+            match self.emitted(Emission::ThreadUnload(ThreadUnload_Data {
+                server: placed.server,
+                session_id: session.clone(),
+            }))? {
+                Stopping_Data::Stopped => {}
+                Stopping_Data::Unstopped(code) => return Err(Output::Refused(code)),
+            }
+            let mut working = self.working();
+            working.matrix.resets.0.retain(|waiting| waiting != session);
+            self.presented(&mut working, session, Presence::Down);
+            self.keep(&mut working);
+            Ok(())
+        })
     }
 
     fn resume(&self, session: &SessionId) -> Result<(), Output> {
-        let placed = self.placed(session)?;
-        let model_id = placed.launchable()?;
-        match self.emitted(Emission::ThreadResume(ThreadResume_Data {
-            server: placed.server,
-            session_id: session.clone(),
-            model: placed.model,
-            model_id,
-        }))? {
-            Resuming_Data::Resumed => {}
-            Resuming_Data::Unresumed(code) => return Err(Output::Refused(code)),
-        }
-        let mut working = self.working();
-        // Its harness is up on a connection of its own: its Follow is
-        // emitted anew.
-        Self::unfollow(&mut working, session);
-        self.presented(&mut working, session, Presence::Up);
-        self.keep(&mut working);
-        Ok(())
-    }
-
-    /// What the session's state calls for, decided under one hold of the
-    /// Matrix. A session whose harness is down is answered `Reset` at once:
-    /// nothing is done, and no Latest is looked up. One that is up and whose
-    /// model has a Latest is reset at once where it is Rested or Dry, or kept
-    /// in `Resets` for its next Rested, so no Follow that lands between can
-    /// leave it waiting a turn more. `Reset` answers when the reset is done
-    /// or kept.
-    fn harness_reset(&self, session: &SessionId) -> Result<(), Output> {
-        let (placed, model_id) = {
-            let mut working = self.working();
-            let placed = working.placed(session)?;
-            if placed.presence == Presence::Down {
-                return Ok(());
-            }
+        self.in_turn(session, || {
+            let placed = self.placed(session)?;
             let model_id = placed.launchable()?;
-            if !placed.state.resettable() {
-                if !working.matrix.resets.0.contains(session) {
-                    working.matrix.resets.0.push(session.clone());
-                }
-                self.keep(&mut working);
-                return Ok(());
+            match self.emitted(Emission::ThreadResume(ThreadResume_Data {
+                server: placed.server,
+                session_id: session.clone(),
+                model: placed.model,
+                model_id,
+            }))? {
+                Resuming_Data::Resumed => {}
+                Resuming_Data::Unresumed(code) => return Err(Output::Refused(code)),
             }
-            (placed, model_id)
-        };
-        self.reset(placed.server, session.clone(), placed.model, model_id)
+            let mut working = self.working();
+            // Its harness is up on a connection of its own: its Follow is
+            // emitted anew.
+            Self::unfollow(&mut working, session);
+            self.presented(&mut working, session, Presence::Up);
+            self.keep(&mut working);
+            Ok(())
+        })
     }
 
+    /// What the session's state calls for, decided in the session's turn
+    /// under one hold of the Matrix. A session whose harness is down is
+    /// answered `Reset` at once: nothing is done, and no Latest is looked up.
+    /// One that is up and whose model has a Latest is followed again where
+    /// its Follow ended on its own, then reset at once where it is Rested or
+    /// Dry, or kept in `Resets` for its next Rested, so no Follow that lands
+    /// between can leave it waiting a turn more. `Reset` answers when the
+    /// reset is done or kept; a reset at once whose harness cannot be
+    /// brought up again answers `Refused` with the code it gave, the session
+    /// Down.
+    fn harness_reset(&self, session: &SessionId) -> Result<(), Output> {
+        self.in_turn(session, || {
+            let (placed, model_id) = {
+                let mut working = self.working();
+                let placed = working.placed(session)?;
+                if placed.presence == Presence::Down {
+                    return Ok(());
+                }
+                let model_id = placed.launchable()?;
+                self.presented(&mut working, session, Presence::Up);
+                if !placed.state.resettable() {
+                    if !working.matrix.resets.0.contains(session) {
+                        working.matrix.resets.0.push(session.clone());
+                    }
+                    self.keep(&mut working);
+                    return Ok(());
+                }
+                working.matrix.resets.0.retain(|waiting| waiting != session);
+                self.keep(&mut working);
+                (placed, model_id)
+            };
+            self.reset(placed.server, session.clone(), placed.model, model_id)
+        })
+    }
+
+    /// In the session's turn: an End that crosses a reset holds, the session
+    /// kept no more once both are done.
     fn end(&self, session: &SessionId) -> Result<(), Output> {
+        self.in_turn(session, || self.ended(session))
+    }
+
+    /// Each session is Up where Codex lists it loaded on its socket, Down
+    /// where it does not. A socket that cannot be reached loads nothing: its
+    /// sessions are Down. One that refuses, or gives no answer in time,
+    /// leaves its sessions as they were. Every session kept is answered, and
+    /// one Up whose Follow ended on its own is followed again.
+    fn list(&self) -> Result<Vec<Observed>, Output> {
+        let loaded = self
+            .servers_kept()
+            .into_iter()
+            .map(|server| {
+                let listed = self.emitted(Emission::LoadedList(LoadedList_Data {
+                    server: server.clone(),
+                }));
+                Self::loaded(server, listed)
+            })
+            .collect();
+        Ok(self.listed(loaded))
+    }
+
+    /// A subscription is answered with a stream, which the public serving
+    /// opens; asked for once, it is every session as it is now.
+    fn subscribe(&self) -> Result<Vec<Observed>, Output> {
+        Ok(Self::every(&self.working()))
+    }
+
+    /// In the session's turn, so a Send that crosses a reset goes to the
+    /// harness brought up, and no turn is begun on the one going down. A
+    /// turn the Nexus began is told at once: the session is Working from
+    /// `Sent`, before its rollout tells it.
+    fn send(&self, send: &Send_Data) -> Result<(), Output> {
+        self.in_turn(&send.session_id, || {
+            let placed = self.placed(&send.session_id)?;
+            if placed.presence == Presence::Down {
+                return Err(Output::Down);
+            }
+            match self.emitted(Emission::TurnStart(TurnStart_Data {
+                server: placed.server,
+                session_id: send.session_id.clone(),
+                message: send.message.clone(),
+            }))? {
+                Sending_Data::Sent => {
+                    self.sent(&send.session_id);
+                    Ok(())
+                }
+                Sending_Data::Unsent(code) => Err(Output::Refused(code)),
+            }
+        })
+    }
+
+    fn interrupt(&self, session: &SessionId) -> Result<(), Output> {
+        self.in_turn(session, || {
+            let placed = self.placed(session)?;
+            if placed.presence == Presence::Down {
+                return Err(Output::Down);
+            }
+            match self.emitted(Emission::TurnInterrupt(TurnInterrupt_Data {
+                server: placed.server,
+                session_id: session.clone(),
+            }))? {
+                Interrupting_Data::Interrupted => Ok(()),
+                Interrupting_Data::Uninterrupted(code) => Err(Output::Refused(code)),
+            }
+        })
+    }
+
+    fn meter(&self) -> Result<Quota, Output> {
+        let server = self.working().matrix.configuration.server.clone();
+        match self.emitted(Emission::RateLimitsRead(RateLimitsRead_Data { server }))? {
+            Metering_Data::Metered(quota) => Ok(quota),
+            Metering_Data::Unmetered(code) => Err(Output::Refused(code)),
+        }
+    }
+
+    fn redeem(&self) -> Result<(), Output> {
+        let server = self.working().matrix.configuration.server.clone();
+        match self.emitted(Emission::ResetConsume(ResetConsume_Data { server }))? {
+            Redeeming_Data::Redeemed => Ok(()),
+            Redeeming_Data::Unredeemable => Err(Output::Unredeemable),
+            Redeeming_Data::Unredeemed(code) => Err(Output::Refused(code)),
+        }
+    }
+}
+
+impl<Carrying: Emitter> Codex<Carrying> {
+    /// The End's emission and what follows from it, in the session's turn.
+    fn ended(&self, session: &SessionId) -> Result<(), Output> {
         let placed = self.placed(session)?;
         match self.emitted(Emission::ThreadArchive(ThreadArchive_Data {
             server: placed.server,
@@ -1016,81 +1222,31 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
         working.matrix.resets.0.retain(|waiting| waiting != session);
         Self::unfollow(&mut working, session);
         self.keep(&mut working);
+        self.held.turns.forget(session);
         Ok(())
     }
 
-    /// Each session is Up where Codex lists it loaded on its socket, Down
-    /// where it does not. A socket that cannot be listed, refusing or not
-    /// reached, is reported and counts as listing nothing: its sessions are
-    /// Down, and the others are answered all the same.
-    fn list(&self) -> Result<Vec<Observed>, Output> {
-        let loaded = self
-            .servers_kept()
-            .into_iter()
-            .map(|server| {
-                let listed = self.emitted(Emission::LoadedList(LoadedList_Data {
-                    server: server.clone(),
-                }));
-                Self::loaded(server, listed)
-            })
-            .collect();
-        Ok(self.listed(loaded))
-    }
-
-    /// A subscription is answered with a stream, which the public serving
-    /// opens; asked for once, it is every session as it is now.
-    fn subscribe(&self) -> Result<Vec<Observed>, Output> {
-        Ok(Self::every(&self.working()))
-    }
-
-    fn send(&self, send: &Send_Data) -> Result<(), Output> {
-        let placed = self.placed(&send.session_id)?;
-        if placed.presence == Presence::Down {
-            return Err(Output::Down);
-        }
-        match self.emitted(Emission::TurnStart(TurnStart_Data {
-            server: placed.server,
-            session_id: send.session_id.clone(),
-            message: send.message.clone(),
-        }))? {
-            Sending_Data::Sent => Ok(()),
-            Sending_Data::Unsent(code) => Err(Output::Refused(code)),
+    /// A turn the Nexus itself began, by its own Send: the session is
+    /// Working from `Sent`, as the harness library moves a state on a prompt
+    /// submitted, before its rollout tells it; the change is published, and,
+    /// as a row's, writes no file. A reset kept waits for the Rested after
+    /// that turn.
+    fn sent(&self, session: &SessionId) {
+        let mut working = self.working();
+        let Some(kept) = working.kept_mut(session) else {
+            return;
+        };
+        let before = kept.observed.clone();
+        kept.observed.state = kept
+            .observed
+            .state
+            .after(&Event::PromptSubmitted, &mut kept.work_id_vector);
+        if kept.observed != before {
+            let after = kept.observed.clone();
+            self.publish(Told::Changed(after));
         }
     }
 
-    fn interrupt(&self, session: &SessionId) -> Result<(), Output> {
-        let placed = self.placed(session)?;
-        if placed.presence == Presence::Down {
-            return Err(Output::Down);
-        }
-        match self.emitted(Emission::TurnInterrupt(TurnInterrupt_Data {
-            server: placed.server,
-            session_id: session.clone(),
-        }))? {
-            Interrupting_Data::Interrupted => Ok(()),
-            Interrupting_Data::Uninterrupted(code) => Err(Output::Refused(code)),
-        }
-    }
-
-    fn meter(&self) -> Result<Quota, Output> {
-        let server = self.working().matrix.configuration.server.clone();
-        match self.emitted(Emission::RateLimitsRead(RateLimitsRead_Data { server }))? {
-            Metering_Data::Metered(quota) => Ok(quota),
-            Metering_Data::Unmetered(code) => Err(Output::Refused(code)),
-        }
-    }
-
-    fn redeem(&self) -> Result<(), Output> {
-        let server = self.working().matrix.configuration.server.clone();
-        match self.emitted(Emission::ResetConsume(ResetConsume_Data { server }))? {
-            Redeeming_Data::Redeemed => Ok(()),
-            Redeeming_Data::Unredeemable => Err(Output::Unredeemable),
-            Redeeming_Data::Unredeemed(code) => Err(Output::Refused(code)),
-        }
-    }
-}
-
-impl<Carrying: Emitter> Codex<Carrying> {
     /// A session that joins the Matrix, in place of the one of its id that was
     /// kept, followed from its start; its joining is published.
     fn joined(
@@ -1121,7 +1277,9 @@ impl<Carrying: Emitter> Codex<Carrying> {
 
 /// The meta signal: a Configure changes the Matrix and keeps it whole where
 /// it lives. The file is written first: one that cannot be written is
-/// reported, answered `Unconfigured`, and nothing changes. A Follow time of
+/// reported, answered `Unconfigured`, and nothing changes. A
+/// `Configure.Transcripts` follows again each session Up whose Follow ended
+/// on its own. A Follow time of
 /// zero or less is not kept: it is reported, answered `Unconfigured`, and
 /// nothing changes. A Server time of zero or less is kept, as the Notion
 /// draws no refusal of it, and reported: every call to that Server is
@@ -1158,7 +1316,7 @@ impl<Carrying: Emitter> codex_harness::meta::Answering for Codex<Carrying> {
             }
             Set::FollowTime(milliseconds) => configuration.milliseconds = *milliseconds,
         }
-        if configured.changed_beyond_offsets(&working.written) {
+        if configured.changed_beyond_rows(&working.written) {
             if let Err(error) = self.held.matrix_file.write(&configured) {
                 eprintln!("Codex Harness Nexus could not keep its Matrix: {error}");
                 return Err(codex_harness::meta::Output::Unconfigured);
@@ -1166,6 +1324,9 @@ impl<Carrying: Emitter> codex_harness::meta::Answering for Codex<Carrying> {
             working.written = configured.clone();
         }
         working.matrix = configured;
+        if let Set::Transcripts(_) = set {
+            self.presented_again(&mut working);
+        }
         Ok(set.clone())
     }
 }

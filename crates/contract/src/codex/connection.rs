@@ -9,9 +9,12 @@
 //! answer are bounded by what is left of it, and none is begun once it is
 //! spent. Each request is written under a number of its own and waits for
 //! the answer of that number: one that outlasts the time is unanswered, as
-//! the call may have been made, and the connection it was made on is
-//! recycled, shut and opened anew by the next emission, as is one a write
-//! could not be made whole on. A thread of its own reads every frame, hands
+//! the call may have been made, its waiter forgotten, and the connection is
+//! kept: shutting it would make Codex unload every thread it holds, and a
+//! socket that answers late is not one that cannot be reached. Its answer,
+//! when it comes, has no waiter and is dropped. A connection a write could
+//! not be made whole on carries no frame after it: it is recycled, shut and
+//! opened anew by the next emission. A thread of its own reads every frame, hands
 //! each answer to its waiter, answers each ping, drops every notification,
 //! and declines at once every request the server makes, an approval among
 //! them, so no turn waits on an answer no one gives. When the connection
@@ -82,9 +85,8 @@ type Reply = Result<Value, Failure>;
 struct Pending {
     waiting: HashMap<u64, Sender<Reply>>,
     last: u64,
-    /// The connection is used no more: it broke, or a call on it outlasted
-    /// its time or could not be written, and it was shut. The next emission
-    /// opens a new one.
+    /// The connection is used no more: it broke, or a write on it could not
+    /// be made whole, and it was shut. The next emission opens a new one.
     broken: bool,
 }
 
@@ -351,10 +353,11 @@ impl Connection {
 
     /// The request written under a number of its own, and its answer waited
     /// for within what is left of the time. None is written once the time is
-    /// spent, as nothing would be done. A request that cannot be written
-    /// whole, or whose answer outlasts the time, is unanswered, as it may
-    /// have been made, and the connection is recycled: a socket whose calls
-    /// time out is not kept.
+    /// spent, as nothing would be done. A request whose answer outlasts the
+    /// time is unanswered, as it may have been made, and its waiter is
+    /// forgotten; the connection is kept, with every thread it holds. A
+    /// request that cannot be written whole is unanswered too, and the
+    /// connection, whose frames a part of one now breaks, is recycled.
     fn call<Params: Serialize>(
         &self,
         method: &str,
@@ -391,7 +394,6 @@ impl Connection {
             Ok(reply) => reply,
             Err(RecvTimeoutError::Timeout) => {
                 forget();
-                self.recycle();
                 Err(Failure::unanswered())
             }
             Err(RecvTimeoutError::Disconnected) => Err(Failure::unanswered()),

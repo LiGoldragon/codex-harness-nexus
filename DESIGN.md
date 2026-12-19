@@ -1,6 +1,6 @@
-# Codex Harness Nexus 1.2.3
+# Codex Harness Nexus 1.2.4
 
-From Notion codex-harness-nexus 1.6.0 (with harness-nexus 1.4.0, translator
+From Notion codex-harness-nexus 1.7.0 (with harness-nexus 1.5.0, translator
 0 and capsule-nexus 1.6.0, the Capsule's contract at `7710542`). 1.0.0 was
 drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
 Latest, its Matrix file and one answer; 1.1.1 was a revision on the audit of
@@ -26,6 +26,18 @@ the connect bounded too, and a connection whose call outlasts it is
 recycled; what the reader holds of a message is bounded; the translator
 forgets what it kept of a thread Codex let go; a HarnessReset follows its
 session where no loop does; and the crates keep no surface for tests alone.
+1.2.4 builds what codex-harness-nexus 1.7.0 and harness-nexus 1.5.0 change,
+on the design questions of that audit, with no type moving: the Follow time
+stays, set long, as growth is answered at once; a row writes no file, and at
+the start each session's rows after the offset written are read again; the
+inputs that act on one session's harness are made in its turn, so a Stop or
+an End that crosses a reset holds and a Send goes to the harness brought
+up; a session is Working from Sent; only a socket that cannot be reached
+puts its sessions Down, one that refuses or answers late leaves them as
+they were, and a connection whose call outlasts its time is kept (1.2.3
+recycled it); a Follow that ends with no outcome, in any way, reads Down;
+the next List, Resume, HarnessReset or Configure.Transcripts follows again
+a session whose Follow ended on its own.
 
 ## One Nexus, one translator
 
@@ -92,24 +104,33 @@ place's state directory: the `Configuration` (the `Server`, a socket and the
 the `Milliseconds` a Follow waits, the Follow time), the `Sessions` (each
 `Kept`: its `Observed`, the `Socket` it was started on, its `Directory`, the
 `Offset` read of its rollout, its work in flight) and the `Resets` waiting
-for a session's next Rested. A session outlives a restart of the Nexus. The
-file is written whole, beside and then renamed, before each answer, and after
-each Follow applied, only where the Matrix tells more than the file beyond the
-offsets (`Matrix::changed_beyond_offsets`: the configuration, the sessions,
-each one's state, tokens, presence, socket, directory and work in flight, the
-resets). A Follow whose rows changed nothing costs no write; its offset is
-written with the next change of anything else, and a Nexus that stops before
-then reads those rows again from the offset written, where they change
-nothing again. A file that cannot be written after a Follow, a session's
-change or an input is reported on standard error and the Nexus goes on with
-the Matrix it holds. A `Configure` is written first: where the file cannot
-be written it is reported, answered `Unconfigured`, and nothing changes.
+for a session's next Rested. A session outlives a restart of the Nexus.
 
-### The Follow time, above zero
+The file is written whole, beside and then renamed, only for what cannot be
+read again (`Matrix::changed_beyond_rows`): a session kept or kept no more,
+its harness up or down, its socket and directory, a reset kept or done, a
+`Configure`. A row of a rollout, and the Working a `Sent` makes, move the
+Matrix in memory alone: a session's state, its tokens, its work in flight and
+its offset are written with the next change that cannot be read again. As
+the file is the Matrix whole as it then was, the rows it holds and the offset
+they were read to agree, so a Nexus that starts from it reads each session's
+rows after that offset again and comes to the same state; a subscriber is
+told them again, each session's newest, and nothing is written to spare it.
+A file that cannot be written is reported on standard error and the Nexus
+goes on with the Matrix it holds. A `Configure` is written first: where the
+file cannot be written it is reported, answered `Unconfigured`, and nothing
+changes.
 
-A Follow waits for its time at most, and a time of zero or less is no time to
-wait: it would end every Follow Quiet at once and its loop emit the next at
-once. So it is not kept, by one rule written once (`codex_harness::FollowTime`,
+### The Follow time, above zero, and set long
+
+A Follow is answered at once when its rollout grows, whatever its time: the
+time bounds only how long a Follow outlasts a session let go (stopped, reset
+or ended), and wakes a quiet session once each time it passes, its rollout,
+once found, not searched for again. So it is set long (the Notion's by-hand
+example is 600000, ten minutes). The time is configured, never written in
+code. A Follow waits for its time at most, and a time of zero or less is no
+time to wait: it would end every Follow Quiet at once and its loop emit the
+next at once. So it is not kept, by one rule written once (`codex_harness::FollowTime`,
 on the Capsule's `Milliseconds`, kept above zero): a `Configure.FollowTime`
 of zero or less is reported and answered `Unconfigured`, and nothing changes;
 `MatrixFile::create` refuses a Matrix that has one and writes nothing
@@ -148,12 +169,15 @@ The Nexus starts from the Matrix file it finds, whatever Latests it holds.
 
 Before any input is answered (`Codex::begin`, before either socket is
 accepted on), the Nexus emits `LoadedList` to each socket a session is kept
-on, as a `List` does: each session is Up where Codex lists it loaded and Down
-where it does not (its state rests, `State::down`), and each that is Up is
-followed from the offset kept. A socket that gives no list, refusing or not
-reached, is reported and lists nothing: its sessions are Down. So no session
-reads Up that Codex does not hold, and none is followed that is down. The
-Matrix is kept once the lists are applied.
+on, as a `List` does (below, "A socket, asked"): each session is Up where
+Codex lists it loaded and Down where it does not (its state rests,
+`State::down`); a socket that cannot be reached loads nothing, so its
+sessions are Down; one that refuses or gives no answer in time leaves them
+as the file holds them. The Matrix is kept once the lists are applied. Then
+each session's rows after the offset written are read again: one Up is
+followed from that offset and on, and one Down is followed once, as an
+adopted one is, its rows read and then rested (an adopted session read once
+and never brought up wrote none of its rows).
 
 The pair launcher starts the translator beside the Nexus, so its socket may
 not listen yet when the Nexus begins. An emission no translator took
@@ -169,14 +193,14 @@ at its start.
 |---|---|---|---|
 | `Start` | `ThreadStart`; then the session's Follow | joins: Dry, Up, on the socket configured now, offset 0 | `Started`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
 | `Adopt` | the session's Follow, from offset 0 | joins: Dry, Down, on the socket configured now | `Adopted` |
-| `Stop` | `ThreadUnload` | Down; its state rests (`State::down`); no Follow | `Stopped`; `Refused.n` |
-| `Resume` | `ThreadResume`; then Follow from the offset kept | Up | `Resumed`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
-| `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once, then its Follow where no loop follows it; Working, Waiting or Blocked: none now; Down: none | its id joins `Resets` until its next Rested; Down: nothing; Down where the unload is done and the resume fails | `Reset`, when the reset is done or kept, and at once where its harness is down (no Latest looked up); `Refused.n` (or `Unobserved`) if the reset at once fails; `Unlaunchable`, with no emission and nothing kept, where its harness is up and its model has no Latest |
-| `End` | `ThreadArchive` | leaves; a last `Changed` tells it `Ended` | `Ended`; `Refused.n` |
-| `List` | `LoadedList`, to each socket a session is kept on, within the time configured now (as at the start) | Up where Codex lists it loaded, Down where not; a socket that cannot be listed (refusing, or not reached) is reported and lists nothing, so its sessions are Down | `Listed` |
+| `Stop` | `ThreadUnload`, in the session's turn | Down; its state rests (`State::down`); no Follow; its reset kept, if any, dropped | `Stopped`; `Refused.n` |
+| `Resume` | `ThreadResume`, in the session's turn; then Follow from the offset kept | Up | `Resumed`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
+| `HarnessReset` | in the session's turn; Up: its Follow where no loop follows it, then, Rested or Dry: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now; Down: none | its id joins `Resets` until its next Rested, and leaves it when the reset is done; Down: nothing; Down where the unload is done and the resume fails | `Reset`, when the reset is done or kept, and at once where its harness is down (no Latest looked up); `Refused.n` if the reset at once cannot bring the harness up (`Unobserved` where no outcome came); `Unlaunchable`, with no emission and nothing kept, where its harness is up and its model has no Latest |
+| `End` | `ThreadArchive`, in the session's turn | leaves; a last `Changed` tells it `Ended` | `Ended`; `Refused.n` |
+| `List` | `LoadedList`, to each socket a session is kept on, within the time configured now (as at the start) | as a socket asked tells (below); each session Up and not followed is followed again | `Listed`, every session kept |
 | `Subscribe` | none | none | `Subscribed`, once, then `Changed` and `Failed` |
-| `Send` | `TurnStart` | none | `Sent`; `Down` where its harness is down |
-| `Interrupt` | `TurnInterrupt` | none | `Interrupted`; `Down` where its harness is down |
+| `Send` | `TurnStart`, in the session's turn | Working from `Sent` (`State::after` on `PromptSubmitted`), published, before the rollout tells it; no file written | `Sent`; `Down` where its harness is down |
+| `Interrupt` | `TurnInterrupt`, in the session's turn | none | `Interrupted`; `Down` where its harness is down |
 | `Meter` | `RateLimitsRead`, to the Server configured now | none | `Metered` |
 | `Redeem` | `ResetConsume`, to the Server configured now | none | `Redeemed`; `Unredeemable` where there is none to redeem; `Refused.n` |
 
@@ -188,6 +212,33 @@ moves only the sessions started after it to its socket; every call, to a
 kept session's socket or the one configured now, is made within the time
 configured now. A `Failed` is told to subscribers when a rollout row tells a
 turn failed (below); it is no answer to an input.
+
+### A socket, asked which sessions are loaded
+
+At the start and at each `List`, each socket a session is kept on is asked
+(`LoadedList`), and answers for its own sessions alone:
+
+| What the socket answers | Its sessions |
+|---|---|
+| `Loaded` | Up where listed, Down where not |
+| it cannot be reached: `Unobserved.Rejected.Unadmitted` (the translator could not connect, upgrade or initialize within the time) | Down: nothing is loaded there |
+| it refuses (`Unlisted.n`), gives no answer in time (`Unanswered`), or the emission goes otherwise unobserved (`Unsubmitted`, `Undecodable`) | as they were, reported on standard error |
+
+A session Up, whether listed so or as it was, that no loop follows is
+followed again.
+
+### Each session's turn
+
+The inputs that act on one session's harness, `Stop`, `Resume`,
+`HarnessReset`, `End`, `Send` and `Interrupt`, and a reset kept that comes
+due, are made in the session's turn (`Turns`, one lock for each session,
+taken before the Matrix's and never while it is held): one after another,
+each with its emissions whole. So a reset begun, its harness down and then
+up, is crossed by nothing: a `Stop` or an `End` that comes meanwhile is made
+once the reset is done, and holds (the session Down, or kept no more, in
+Codex as here); a `Send` that comes meanwhile goes to the harness brought
+up, and no turn is begun on the one going down. A turn is forgotten with the
+session's `End`; whoever waited on it finds the session `Unknown`.
 
 ## Following
 
@@ -201,7 +252,10 @@ flowchart TB
     s --> p["each change of state, tokens or presence: Changed to every subscriber; a Failed event: Failed beside it"]
     s -- "its harness up, the session kept" --> f
     q -- "its harness up, the session kept" --> f
-    q -- "otherwise" --> x["the loop ends: no Follow waits longer than its time"]
+    q -- "otherwise" --> x["the loop ends: no Follow outlasts a session let go by more than its time"]
+    t --> n["no outcome, in any way: the session is Down, until a List finds it loaded"]
+    t --> g["Unfollowed: the loop ends, its harness still up"]
+    g -- "the next List, Resume, HarnessReset or Configure.Transcripts" --> f
 ```
 
 A session's loop is a thread of its own, holding one Follow outstanding. Each
@@ -215,27 +269,33 @@ within its time, its thread with it. Each loop has an epoch; a Stop, an End,
 a Resume, or a List that finds the harness gone makes it stale, and a Follow
 that answers late is dropped unread, to be read again from the offset kept.
 
-A Follow that goes unanswered while its loop is current tells that the
-connection holding the session's thread broke, or that the translator is
-gone (either way Codex unloaded the thread): the session is Down, its state
-rests (`State::down`), the Matrix is kept and the change published at once,
-with no List; a `Send` or an `Interrupt` then answers `Down`. A Follow that
-is `Unfollowed`, or unobserved in any other way, ends the loop (reported on
-standard error), and a `List` that finds the session Up sets it going again.
-An adopted session, Down, is followed once from offset 0, its state read,
-and then rested.
+A Follow that ends with no outcome while its loop is current, in whatever
+way (`Unanswered`, `Unsubmitted`, `Rejected`), tells that the connection
+holding the session's thread is gone, or that the translator is (either way
+Codex unloaded the thread): the session is Down, its state rests
+(`State::down`), the Matrix is kept and the change published at once, with
+no List; a `Send` or an `Interrupt` then answers `Down`, until a `List`
+finds it loaded. Following has no outcome of its own for it. A Follow that
+is `Unfollowed` ends the loop (reported on standard error), its harness
+still up, and the session is followed again by the next `List`, `Resume`,
+`HarnessReset` or `Configure.Transcripts` that finds it Up and not
+followed, and by nothing sooner. An adopted session, Down, is followed once
+from offset 0, its state read, and then rested.
 
-A `HarnessReset` is decided under one hold of the Matrix: its session's
-presence and state are read, and it is either done at once (Rested or Dry)
+A `HarnessReset` is decided in the session's turn under one hold of the
+Matrix: its session's presence and state are read, the session is followed
+where no loop follows it (a loop that ended on an `Unfollowed`, say, so its
+next Rested is seen), and the reset is either done at once (Rested or Dry)
 or its id pushed onto `Resets`, so a Follow that brings the session to
-Rested in between cannot leave it waiting a turn more. A reset that waits is
-done by the loop that applies the event bringing the session to Rested: it
-emits `ThreadUnload` and `ThreadResume`, and the loop goes on. A reset whose
-`ThreadResume` is done emits the session's Follow where no loop follows it
-(codex 1.5.0's table, "then Follow"; a loop that ended on an `Unfollowed`,
-say): the session still kept and its harness up. A reset due whose model has
-no Latest by then is dropped from `Resets`, which is kept, and reported on
-standard error. No `Changed` tells it: nothing of the session changed, a
+Rested in between cannot leave it waiting a turn more. A Followed is taken
+whole: a reset kept is due where the state after its last event is Rested.
+The loop that applies it then takes the session's turn and does the reset
+where it is still in `Resets`, the session kept, Up and resting: a Stop or
+an End that came first holds, and a turn a `Send` began meanwhile keeps it
+waiting, as the session is Working from `Sent`. It emits `ThreadUnload` and
+`ThreadResume`, the id leaves `Resets`, and the loop goes on. A reset due
+whose model has no Latest by then is dropped from `Resets`, which is kept,
+and reported on standard error. No `Changed` tells it: nothing of the session changed, a
 `Changed` is published only for what is new, and the Notion has no other
 output that tells a dropped reset (a `Failed` is the error a harness
 exposed). A reset, at once or due, whose `ThreadUnload` is done and whose
@@ -294,10 +354,15 @@ an opening, or a request, not begun is `Rejected.Unadmitted`, as nothing was
 done; an answer that does not come in time is `Unanswered`, its waiter
 forgotten (the call may have been made). A Server time of zero or less
 leaves no time, so every emission to it is `Unadmitted` at once. A call
-whose answer outlasts the time, or whose request cannot be written whole,
-recycles its connection: it is marked used no more and shut, its reader
-tells its other waiters, Codex unloads the threads it held (each one's
-Follow is told, below), and the next emission opens a new one. No lock is
+whose answer outlasts the time is `Unanswered`, its waiter forgotten, and
+the connection is kept: shutting it would make Codex unload every thread it
+holds, putting each session Down, and a socket that answers late is not one
+that cannot be reached (codex 1.7.0; 1.2.3 recycled it). Its answer, when it
+comes, has no waiter and is dropped. A request that cannot be written whole
+leaves a part of a frame on the connection, which carries nothing after it:
+that connection is recycled, marked used no more and shut, its reader tells
+its other waiters, Codex unloads the threads it held (each one's Follow is
+told, below), and the next emission opens a new one. No lock is
 held while a connection opens: the open connections are looked up under a
 lock that is taken again only to keep the new one (where another emission
 opened one to the same socket meanwhile, that one is kept and the new one,
@@ -415,7 +480,8 @@ and by the configuration tool), `Transcripts`, `Latest` (it replaces the Latest
 of its model's variant and pushes the new one) and `FollowTime` (above zero:
 one of zero or less is `Unconfigured`). Each is answered `Configured` once
 the file is written, or `Unconfigured`, with nothing changed, where it cannot
-be.
+be. A `Configure.Transcripts` follows again each session Up that no loop
+follows, under the transcripts configured now.
 
 ## Surface
 
@@ -428,7 +494,7 @@ unmasked frames, is the tests repository's (codex-harness-nexus-tests).
 ## Not done
 
 - The subscriber's mailbox is this repository's own (see "Subscribing"), not
-  the nexus library's of Notion nexus 1.6.0, which harness-nexus 1.4.0 names.
+  the nexus library's of Notion nexus 1.6.0, which harness-nexus 1.5.0 names.
 - The Matrix file carries no digest of the type it holds; see "One writer,
   no upgrade".
 - The Matrix file's name (`MATRIX_FILE_NAME`) and the Nexus's staging
@@ -439,6 +505,6 @@ unmasked frames, is the tests repository's (codex-harness-nexus-tests).
 - `TurnInterrupt` reads the whole thread (`thread/read`, `includeTurns`),
   which Codex marks deprecated for long threads. A thread whose history is
   longer than a signal is dropped at the reader, and the interrupt is
-  `Unanswered` at its time, its connection recycled. Codex's
+  `Unanswered` at its time; the connection is kept. Codex's
   `thread/turns/list` would read the turns alone; the Notion names
   `thread/read`.

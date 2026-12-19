@@ -1,5 +1,85 @@
 # Upgrades
 
+## 1.2.4 — a revision, from Notion codex-harness-nexus 1.7.0 and harness-nexus 1.5.0: a row writes no file, each session's turn, only an unreachable socket puts its sessions Down
+
+**Nothing moves together on the wire.** No type, input or output changes:
+the contracts, their digests and the Matrix file's format are 1.2.3's, and a
+1.2.3 peer and a 1.2.4 peer speak the same wire; a Matrix file 1.2.3 wrote is
+read as it is (its rows after the offset it holds are read again at the
+start). Every member is 1.2.4.
+
+| Greeting | 1.2.3 | 1.2.4 |
+|---|---|---|
+| public socket | `2931359523892457800` | `2931359523892457800` (unchanged) |
+| meta socket | `4752401567656786409` | `4752401567656786409` (unchanged) |
+
+- **The Follow time, set long** (harness-nexus 1.5.0, "What the Follow time
+  bounds"). Growth was already answered at once and a rollout once found is
+  not searched for again, so nothing in the Follow changes: the time bounds
+  only how long a Follow outlasts a session let go. The emission lane waits
+  without an idle bound for a Follow's answer, so a long Follow time is
+  carried whole. The examples (README, the configuration tool, the tests'
+  by-hand datoms) set it to 600000, as the Notion does.
+- **A row writes no file** (harness-nexus 1.5.0, "The Matrix file,
+  written"). `Matrix::changed_beyond_offsets` is
+  `Matrix::changed_beyond_rows`: the file is written whole only where a
+  session joins or leaves, its harness goes up or down, its socket or
+  directory moves, a reset is kept or done, or a Configure is made. A row's
+  state, tokens, work in flight and offset, and the Working a `Sent` makes,
+  move the Matrix in memory alone. At the start each session's rows after
+  the offset written are read again: one Up is followed on from it, and one
+  Down is followed once, as an adopted one is, then rested.
+- **Each session's turn** (harness-nexus 1.5.0, "A reset, and what crosses
+  it"). `Stop`, `Resume`, `HarnessReset`, `End`, `Send`, `Interrupt` and a
+  reset kept that comes due take the session's turn (`Turns`, one lock for
+  each session, taken before the Matrix's, never while it is held), so a
+  Stop or an End that crosses a reset holds (Down, or kept no more, once
+  both are done) and a Send goes to the harness brought up. A reset kept
+  is done, once due, only where it is still in `Resets`, the session kept,
+  Up and resting; a reset done leaves `Resets`.
+- **Working from Sent** (codex-harness-nexus 1.7.0's table). A `Sent` moves
+  the session as `State::after` moves it on `PromptSubmitted`, published at
+  once, before the rollout tells it, so a reset kept waits out the turn the
+  Send began.
+- **Only an unreachable socket puts its sessions Down**
+  (codex-harness-nexus 1.7.0, "A socket, asked which sessions are loaded";
+  harness-nexus 1.5.0, "A List, where one does not answer"). At the start
+  and at each `List`, a socket that cannot be reached
+  (`Unobserved.Rejected.Unadmitted`) loads nothing, so its sessions are
+  Down; one that refuses or gives no answer in time, or whose list goes
+  otherwise unobserved, leaves its sessions as they were. Each session Up
+  and not followed is followed. `Listed` tells every session kept.
+- **A connection whose call outlasts its time is kept.** 1.2.3 (audit N10)
+  shut and reopened it, which makes Codex unload every thread the
+  connection held and their Follows read Down: one slow answer, a long
+  `thread/read` among them, put every session on the socket Down. That is
+  what "refused, or no answer in time: its sessions stay as they were" and
+  "only one that cannot be reached puts them Down" forbid, so the call is
+  `Unanswered`, its waiter forgotten, and the connection stays with its
+  threads; its late answer is dropped. A connection a request could not be
+  written whole on is still recycled: a part of a frame breaks the
+  connection's framing, and Codex has already lost it.
+- **Unobserved reads Down** (codex-harness-nexus 1.7.0, "A Follow, and its
+  time"). A Follow that ends with no outcome in any way (`Unanswered`,
+  `Unsubmitted`, `Rejected`), not only `Unanswered`, puts its session Down,
+  until a List finds it loaded.
+- **A Follow that ends on its own is followed again** (harness-nexus 1.5.0).
+  A Follow that ends `Unfollowed` leaves its session followed no more, its
+  harness up, until the next `List`, `Resume`, `HarnessReset` or
+  `Configure.Transcripts`: a `HarnessReset` of a session Up follows it where
+  no loop does, kept or done at once (1.2.3 did so only after a reset done),
+  and a `Configure.Transcripts` follows again each session Up that no loop
+  follows.
+- **An immediate reset that cannot bring the harness up is `Refused`**
+  (harness-nexus 1.5.0, codex-harness-nexus 1.7.0's table): 1.2.3 answered
+  so already (`Refused` with Codex's code, the session Down and published);
+  where no outcome came it is `Unobserved`, as any input with no outcome is.
+- The tests are codex-harness-nexus-tests 0.3.1 (branch `notion-harness`),
+  with a scenario for each change.
+- The pins are unchanged: harness-nexus-library `1baa0d9`, capsule-nexus
+  `7710542` (Capsule 1.2.3), signal `f8483cd`, nexus `7708f8f`, translator
+  `ec49803` and `1c5c8f1`, datom-codec `f95ddde`, protos `e1d7e96`.
+
 ## 1.2.3 — a revision, on the audit of the tranche 2 fixes (6nbp): N5, N9, N10, N11, N12, N13
 
 **Nothing moves together on the wire.** No type, input or output changes:

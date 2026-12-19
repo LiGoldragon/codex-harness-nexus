@@ -1,9 +1,9 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.3: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.2.4: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
-Notion codex-harness-nexus 1.6.0 and harness-nexus 1.4.0, on the Capsule's
+Notion codex-harness-nexus 1.7.0 and harness-nexus 1.5.0, on the Capsule's
 contract as capsule-nexus 1.6.0 declares it (1.0.0 was drawn whole from 1.1.0
 of the Notion; see UPGRADES.md).
 
@@ -65,8 +65,8 @@ codex-harness-meta 'Configure.Transcripts./example/codex/sessions'
 Configured.Transcripts./example/codex/sessions
 codex-harness-meta 'Configure.Latest.{ Astra.Medium gpt-6.4-astra }'
 Configured.Latest.{ Astra.Medium gpt-6.4-astra }
-codex-harness-meta 'Configure.FollowTime.60000'
-Configured.FollowTime.60000
+codex-harness-meta 'Configure.FollowTime.600000'
+Configured.FollowTime.600000
 codex-harness-meta 'Configure.FollowTime.0'
 Unconfigured
 ```
@@ -74,12 +74,15 @@ Unconfigured
 A Server is the socket sessions are started on and how long an emission to
 it may take, in milliseconds: every call the emission makes, the connect
 among them, shares that one time, and a call that outlasts it is
-`Unobserved.Unanswered` and its connection is opened anew. A time of zero or
+`Unobserved.Unanswered`; its connection is kept, with every thread it holds.
+A time of zero or
 less is kept and reported: it leaves no call any time, so every emission to
 that Server is `Unadmitted` at once. A session kept stays on the socket it
-was started on; the time is the one configured now. The Follow time is how long one Follow waits for a session's
-rollout to grow before it answers Quiet, and only a time above zero is kept:
-one of zero or less is `Unconfigured`. A Configure whose file cannot be
+was started on; the time is the one configured now. The Follow time is how
+long one Follow waits for a session's rollout to grow before it answers
+Quiet. Growth is answered at once, whatever the time, so the time bounds only
+how long a Follow outlasts a session let go, and it is set long. Only a time
+above zero is kept: one of zero or less is `Unconfigured`. A Configure whose file cannot be
 written is `Unconfigured` too, and nothing changes. A Follow whose rollout is
 not written yet sees it created under any day's directory of the
 transcripts, the newest or an older one.
@@ -128,7 +131,7 @@ codex-harness-configuration "$state/codex-harness-matrix.signal" \
        { Sonnet.Low claude-sonnet-5-5 } { Haiku.Low claude-haiku-5-5 }
        { Astra.Low gpt-6.3-astra } { Sol.Low gpt-6.2-sol }
        { Luna.Low gpt-6-luna } { Terra.Low gpt-6.1-terra } ]
-     60000 }'
+     600000 }'
 codex-harness-pair '{ main <runtime> <state> }' codex-harness-nexus codex-harness-translator 70000 8388608 25 1048576 64
 ```
 
@@ -143,9 +146,19 @@ Every value is given here; none is written in code. The Nexus starts with the
 Latests it holds: a model with none is not launched, `Unlaunchable`.
 
 Before it answers any input, the Nexus asks each socket a session is kept on
-which sessions are loaded: a session is Up only where Codex lists it loaded,
-and one on a socket that gives no list is Down. Each session Up is followed
-from where its rollout was read.
+which sessions are loaded, as a List does: a session is Up where Codex lists
+it loaded, Down where it does not; one on a socket that cannot be reached is
+Down, and one on a socket that refuses or answers late is as it was. Then
+each session's rows after the offset written are read again: a row of a
+rollout writes no file, and the file is written whole only for what cannot
+be read again (a session kept or not, its harness up or down, a reset kept or
+done, a Configure).
+
+The inputs on one session's harness are made one after another, so a Stop or
+an End that crosses a reset holds and a Send goes to the harness brought up;
+a session is Working from Sent, so a reset kept waits out that turn. A Follow
+that ends with no outcome reads Down; one that ends `Unfollowed` is followed
+again by the next List, Resume, HarnessReset or Configure.Transcripts.
 
 The tool writes a Matrix file only where there is none; where one is there it
 refuses before it writes anything, and every change after the first is a

@@ -4,9 +4,11 @@
 //! from then on the Nexus alone writes it, whole, at each change. Each
 //! stages its bytes in a file of its own beside it: the Nexus in
 //! `<file>.next`, the tool in `<file>.<its process id>`, so neither touches
-//! the other's. How far
-//! each session's rollout was read is written with the next change of
-//! anything else.
+//! the other's. A row
+//! of a rollout writes no file: each session's state, tokens, work in flight
+//! and offset are written with the next change that cannot be read again,
+//! and a Nexus that starts from the file reads the rows after the offset
+//! written again.
 //!
 //! A file of an earlier format is not read: it does not restore as this
 //! Matrix, and the Nexus does not start from it. There is no upgrade; the
@@ -20,6 +22,7 @@
 
 use capsule::signal::{Latests, Milliseconds};
 use codex_harness::matrix::{Configuration, Kept, Resets, Sessions};
+use codex_harness::signal::Observed;
 use codex_harness::FollowTime;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use std::io::Write;
@@ -57,12 +60,15 @@ impl Matrix {
         }
     }
 
-    /// Whether it tells more than `written` does, beyond how far each
-    /// session's rollout was read: a Matrix that tells only that is not
-    /// written again, so a Follow whose rows changed nothing costs no write.
-    /// A Nexus that stops before the next change reads those rows again,
-    /// from the offset written, and they change nothing again.
-    pub fn changed_beyond_offsets(&self, written: &Matrix) -> bool {
+    /// Whether it tells more than `written` does beyond what its rows tell:
+    /// a session kept or kept no more, its harness up or down, its socket,
+    /// its directory, a reset kept or done, a Configure. What cannot be read
+    /// again is written; a row (a session's state, its tokens, its work in
+    /// flight, how far its rollout was read) moves the Matrix in memory
+    /// alone. The file is written whole, so the rows it holds and the offset
+    /// they were read to agree: a Nexus that starts from it reads each
+    /// session's rows after that offset again and comes to the same state.
+    pub fn changed_beyond_rows(&self, written: &Matrix) -> bool {
         self.configuration != written.configuration
             || self.resets != written.resets
             || self.sessions.0.len() != written.sessions.0.len()
@@ -73,16 +79,26 @@ impl Matrix {
                 .zip(&written.sessions.0)
                 .any(|(now, then)| {
                     let Kept {
-                        observed,
+                        observed:
+                            Observed {
+                                session_id,
+                                thread_name,
+                                model,
+                                state: _,
+                                tokens: _,
+                                presence,
+                            },
                         socket,
                         directory,
                         offset: _,
-                        work_id_vector,
+                        work_id_vector: _,
                     } = now;
-                    observed != &then.observed
+                    session_id != &then.observed.session_id
+                        || thread_name != &then.observed.thread_name
+                        || model != &then.observed.model
+                        || presence != &then.observed.presence
                         || socket != &then.socket
                         || directory != &then.directory
-                        || work_id_vector != &then.work_id_vector
                 })
     }
 }
