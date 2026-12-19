@@ -8,7 +8,9 @@
 //! transcripts; the Latests, each a model at any one of its efforts and its
 //! id, one for a model's variant at most (the last written stands), a model
 //! with none not launched; and how long a Follow waits for its rollout to
-//! grow. Every value is given here: none is written in code.
+//! grow, above zero. Every value is given here: none is written in code.
+//! A Follow time of zero or less is refused, and nothing is written: the
+//! Nexus would not start from it.
 //!
 //! Only the Nexus writes over its Matrix file. Where a file is there, of any
 //! format, this tool refuses and writes nothing; every change after the
@@ -27,6 +29,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let configuration =
         shared_translator::decode::<Configuration>(&text, &mut ValidTextBudget::MAXIMUM.budget())
             .map_err(|error| format!("not a Configuration: {error:?}"))?;
-    MatrixFile::at(path).create(&Matrix::of(configuration))?;
+    // Refused as the file tells it: a file there, or a Follow time of zero
+    // or less.
+    MatrixFile::at(path)
+        .create(&Matrix::of(configuration))
+        .map_err(|error| error.to_string())?;
     Ok(())
 }

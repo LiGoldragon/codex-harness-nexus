@@ -18,6 +18,13 @@
 //! broke, or that the translator is gone: the session's harness is down, and
 //! that is kept and published at once.
 //!
+//! At its start, before any input is answered, the Nexus asks each socket a
+//! session is kept on which sessions are loaded, as a List does: a session is
+//! Up only where Codex lists it loaded, and a socket that gives no list
+//! leaves its sessions Down. Its translator is started beside it, and may
+//! not listen yet: an emission no translator took is emitted again, after
+//! the admission's retry delay, until one takes it.
+//!
 //! The Matrix is kept whole in its file only when it tells more than the file
 //! does beyond the offsets: how far each rollout was read is written with the
 //! next change of anything else.
@@ -41,6 +48,7 @@ use codex_harness::signal::{
     Adopt_Data, Failed_Data, Observed, Output, Presence, Quota, Send_Data, Server, Socket,
     Start_Data,
 };
+use codex_harness::FollowTime;
 use codex_harness_nexus_wire::matrix_file::{Matrix, MatrixFile};
 use codex_harness_nexus_wire::{CodexHarnessNexus, ValidAdmission};
 use futures_util::stream::{self, StreamExt};
@@ -416,20 +424,25 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
     }
 
-    /// Follows again every session the Matrix keeps up.
+    /// The Nexus's start, before any input is answered: `LoadedList` to each
+    /// socket a session is kept on, each session made Up where Codex lists
+    /// it loaded and Down where it does not, and each that is Up followed
+    /// from the offset kept. A socket that gives no list, refusing or not
+    /// reached, is reported and lists nothing: its sessions are Down. The
+    /// translator is started beside the Nexus and may not listen yet, so
+    /// each `LoadedList` is emitted until a translator takes it.
     pub fn begin(&self) {
-        let mut working = self.working();
-        let up: Vec<SessionId> = working
-            .matrix
-            .sessions
-            .0
-            .iter()
-            .filter(|kept| kept.observed.presence == Presence::Up)
-            .map(|kept| kept.observed.session_id.clone())
+        let loaded = self
+            .servers_kept()
+            .into_iter()
+            .map(|server| {
+                let listed = self.reached(Emission::LoadedList(LoadedList_Data {
+                    server: server.clone(),
+                }));
+                Self::loaded(server, listed)
+            })
             .collect();
-        for session in up {
-            self.follow(&mut working, &session);
-        }
+        self.listed(loaded);
     }
 
     /// The bounds its public socket is served within.
@@ -490,12 +503,93 @@ impl<Carrying: Emitter> Codex<Carrying> {
     /// One emission's outcome, as its own kind, or the output that tells it
     /// was not observed.
     fn emitted<Kind: Outcomed>(&self, emission: Emission) -> Result<Kind, Output> {
-        match self.held.emitter.emit(emission) {
+        Self::outcome(self.held.emitter.emit(emission))
+    }
+
+    /// One emission's outcome, as `emitted` tells it, the emission made
+    /// again, after the admission's retry delay, while no translator takes
+    /// it (`Unsubmitted`): nothing was done, so it is made again unchanged.
+    /// The Nexus's start alone emits so, as its translator is started beside
+    /// it; a translator that never comes up ends the pair, and the Nexus
+    /// with it.
+    fn reached<Kind: Outcomed>(&self, emission: Emission) -> Result<Kind, Output> {
+        loop {
+            match self.held.emitter.emit(emission.clone()) {
+                Err(Unobserved::Unsubmitted) => {
+                    std::thread::sleep(self.held.bounds.admission.retry_delay)
+                }
+                emitted => return Self::outcome(emitted),
+            }
+        }
+    }
+
+    fn outcome<Kind: Outcomed>(emitted: Result<Outcome, Unobserved>) -> Result<Kind, Output> {
+        match emitted {
             Ok(outcome) => {
                 Kind::outcomed(outcome).ok_or(Output::Unobserved(Unobserved::Unanswered))
             }
             Err(unobserved) => Err(Output::Unobserved(unobserved)),
         }
+    }
+
+    /// The Server of each socket a session is kept on, each once, within the
+    /// time configured now.
+    fn servers_kept(&self) -> Vec<Server> {
+        let working = self.working();
+        let mut sockets: Vec<Socket> = Vec::new();
+        for kept in &working.matrix.sessions.0 {
+            if !sockets.contains(&kept.socket) {
+                sockets.push(kept.socket.clone());
+            }
+        }
+        sockets
+            .iter()
+            .map(|socket| working.server(socket))
+            .collect()
+    }
+
+    /// The sessions a socket lists loaded. One that cannot be listed,
+    /// refusing or not reached, is reported and lists nothing.
+    fn loaded(server: Server, listed: Result<Listing_Data, Output>) -> (Socket, Vec<SessionId>) {
+        let sessions = match listed {
+            Ok(Listing_Data::Loaded(sessions)) => sessions,
+            unlisted => {
+                eprintln!(
+                    "Codex Harness Nexus lists nothing loaded on {}: {unlisted:?}",
+                    server.socket.0
+                );
+                Vec::new()
+            }
+        };
+        (server.socket, sessions)
+    }
+
+    /// Each session made Up where its socket lists it loaded, Down where it
+    /// does not, with what follows from it; a session on a socket that was
+    /// not asked is left as it is. The Matrix is kept, and every session
+    /// told as it is now.
+    fn listed(&self, loaded: Vec<(Socket, Vec<SessionId>)>) -> Vec<Observed> {
+        let mut working = self.working();
+        let held: Vec<(SessionId, Socket)> = working
+            .matrix
+            .sessions
+            .0
+            .iter()
+            .map(|kept| (kept.observed.session_id.clone(), kept.socket.clone()))
+            .collect();
+        for (session, socket) in held {
+            let Some((_, sessions)) = loaded.iter().find(|(listed, _)| *listed == socket) else {
+                continue;
+            };
+            let presence = if sessions.contains(&session) {
+                Presence::Up
+            } else {
+                Presence::Down
+            };
+            self.presented(&mut working, &session, presence);
+        }
+        self.keep(&mut working);
+        Self::every(&working)
     }
 
     /// A Follow outstanding for the session, on a thread of its own, in place
@@ -925,56 +1019,17 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
     /// reached, is reported and counts as listing nothing: its sessions are
     /// Down, and the others are answered all the same.
     fn list(&self) -> Result<Vec<Observed>, Output> {
-        let servers: Vec<Server> = {
-            let working = self.working();
-            let mut sockets: Vec<Socket> = Vec::new();
-            for kept in &working.matrix.sessions.0 {
-                if !sockets.contains(&kept.socket) {
-                    sockets.push(kept.socket.clone());
-                }
-            }
-            sockets
-                .iter()
-                .map(|socket| working.server(socket))
-                .collect()
-        };
-        let mut loaded = Vec::new();
-        for server in servers {
-            let sessions = match self.emitted(Emission::LoadedList(LoadedList_Data {
-                server: server.clone(),
-            })) {
-                Ok(Listing_Data::Loaded(sessions)) => sessions,
-                unlisted => {
-                    eprintln!(
-                        "Codex Harness Nexus lists nothing loaded on {}: {unlisted:?}",
-                        server.socket.0
-                    );
-                    Vec::new()
-                }
-            };
-            loaded.push((server.socket, sessions));
-        }
-        let mut working = self.working();
-        let held: Vec<(SessionId, Socket)> = working
-            .matrix
-            .sessions
-            .0
-            .iter()
-            .map(|kept| (kept.observed.session_id.clone(), kept.socket.clone()))
+        let loaded = self
+            .servers_kept()
+            .into_iter()
+            .map(|server| {
+                let listed = self.emitted(Emission::LoadedList(LoadedList_Data {
+                    server: server.clone(),
+                }));
+                Self::loaded(server, listed)
+            })
             .collect();
-        for (session, socket) in held {
-            let Some((_, sessions)) = loaded.iter().find(|(listed, _)| *listed == socket) else {
-                continue;
-            };
-            let presence = if sessions.contains(&session) {
-                Presence::Up
-            } else {
-                Presence::Down
-            };
-            self.presented(&mut working, &session, presence);
-        }
-        self.keep(&mut working);
-        Ok(Self::every(&working))
+        Ok(self.listed(loaded))
     }
 
     /// A subscription is answered with a stream, which the public serving
@@ -1061,9 +1116,20 @@ impl<Carrying: Emitter> Codex<Carrying> {
 
 /// The meta signal: a Configure changes the Matrix and keeps it whole where
 /// it lives. The file is written first: one that cannot be written is
-/// reported, answered `Unconfigured`, and nothing changes.
+/// reported, answered `Unconfigured`, and nothing changes. A Follow time of
+/// zero or less is not kept: it is reported, answered `Unconfigured`, and
+/// nothing changes.
 impl<Carrying: Emitter> codex_harness::meta::Answering for Codex<Carrying> {
     fn configure(&self, set: &Set) -> Result<Set, codex_harness::meta::Output> {
+        if let Set::FollowTime(milliseconds) = set {
+            if !milliseconds.is_kept() {
+                eprintln!(
+                    "Codex Harness Nexus does not keep a Follow time of {}, zero or less: nothing changes",
+                    milliseconds.0
+                );
+                return Err(codex_harness::meta::Output::Unconfigured);
+            }
+        }
         let mut working = self.working();
         let mut configured = working.matrix.clone();
         let configuration = &mut configured.configuration;

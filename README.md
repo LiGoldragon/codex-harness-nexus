@@ -1,9 +1,9 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.1: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.2.2: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
-Notion codex-harness-nexus 1.5.0 and harness-nexus 1.3.0, on the Capsule's
+Notion codex-harness-nexus 1.6.0 and harness-nexus 1.4.0, on the Capsule's
 contract as capsule-nexus 1.6.0 declares it (1.0.0 was drawn whole from 1.1.0
 of the Notion; see UPGRADES.md).
 
@@ -67,14 +67,19 @@ codex-harness-meta 'Configure.Latest.{ Astra.Medium gpt-6.4-astra }'
 Configured.Latest.{ Astra.Medium gpt-6.4-astra }
 codex-harness-meta 'Configure.FollowTime.60000'
 Configured.FollowTime.60000
+codex-harness-meta 'Configure.FollowTime.0'
+Unconfigured
 ```
 
 A Server is the socket sessions are started on and how long a call to it may
 take, in milliseconds: a call that outlasts it is `Unobserved.Unanswered`. A
 session kept stays on the socket it was started on; the time is the one
 configured now. The Follow time is how long one Follow waits for a session's
-rollout to grow before it answers Quiet. A Configure whose file cannot be
-written is `Unconfigured`, and nothing changes.
+rollout to grow before it answers Quiet, and only a time above zero is kept:
+one of zero or less is `Unconfigured`. A Configure whose file cannot be
+written is `Unconfigured` too, and nothing changes. A Follow whose rollout is
+not written yet sees it created under any day's directory of the
+transcripts, the newest or an older one.
 
 Sessions are started and resumed so that Codex asks nothing of them (its
 approval policy `never`), and any request Codex still makes, an approval
@@ -129,9 +134,15 @@ and how long a call to it may take, in milliseconds. Then the transcripts
 directory their rollouts are under; the list of Latests, a model at any one of
 its efforts and its id, one for a variant at most (the last written stands);
 and the Follow time, how long a Follow waits for a rollout to grow, in
-milliseconds. Every value is given here; none is written in code. The Nexus
-starts with the Latests it holds: a model with none is not launched,
-`Unlaunchable`.
+milliseconds, above zero: the tool refuses a Follow time of zero or less and
+writes nothing, and the Nexus does not start from a file that holds one.
+Every value is given here; none is written in code. The Nexus starts with the
+Latests it holds: a model with none is not launched, `Unlaunchable`.
+
+Before it answers any input, the Nexus asks each socket a session is kept on
+which sessions are loaded: a session is Up only where Codex lists it loaded,
+and one on a socket that gives no list is Down. Each session Up is followed
+from where its rollout was read.
 
 The tool writes a Matrix file only where there is none; where one is there it
 refuses and writes nothing, and every change after the first is a Configure on

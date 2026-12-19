@@ -21,7 +21,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     shared_translator::placement::Preparable::prepare_for_start(&place.place)
         .map_err(|error| format!("place preparation failed: {error}"))?;
     // The Nexus does not start without its Matrix: the file in its place's
-    // state directory, of this format. A file of an earlier one is refused
+    // state directory, of this format, its Follow time above zero. A file of
+    // an earlier format, or with a Follow time of zero or less, is refused
     // and left as it is; the place is given a new one by the configuration
     // tool.
     let matrix_file = MatrixFile::in_state(&shared_translator::placement::state_path(&place.place));
@@ -39,7 +40,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TranslatorLane::new(listeners.paths(), admission),
         admission,
     );
-    // The sessions kept up when the Nexus last ran are followed again.
+    // Before any input is answered, each socket a session is kept on is
+    // asked which sessions are loaded: each is Up where Codex lists it
+    // loaded, Down where it does not, and each that is Up is followed from
+    // the offset kept. Neither socket is accepted on until then.
     codex.begin();
     // Both sockets' connections run on this runtime; the accepting stays on
     // threads of its own.

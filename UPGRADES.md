@@ -1,5 +1,50 @@
 # Upgrades
 
+## 1.2.2 — a revision, from Notion codex-harness-nexus 1.6.0 and harness-nexus 1.4.0: the Follow time above zero, the sessions listed at the start, a rollout under any day
+
+**Nothing moves together on the wire.** No type, input or output changes:
+the contracts, their digests and the Matrix file's format are 1.2.1's, and a
+1.2.1 peer and a 1.2.2 peer speak the same wire. Every member is 1.2.2. One
+Matrix file 1.2.1 read is refused: one whose Follow time is zero or less
+(1.2.1 kept such a `Configure.FollowTime`). The Nexus does not start from it;
+take it away and write a new one with `codex-harness-configuration`, its
+Follow time above zero, and adopt again (`Adopt`) the sessions it kept.
+
+| Greeting | 1.2.1 | 1.2.2 |
+|---|---|---|
+| public socket | `2931359523892457800` | `2931359523892457800` (unchanged) |
+| meta socket | `4752401567656786409` | `4752401567656786409` (unchanged) |
+
+- **The Follow time, above zero** (harness-nexus 1.4.0, codex-harness-nexus
+  1.6.0). A Follow time of zero or less is not kept, by one rule
+  (`codex_harness::FollowTime`, in the contract crate): `Configure.FollowTime`
+  of zero or less is reported and answered `Unconfigured`, and nothing
+  changes; `MatrixFile::create` refuses a Matrix that has one and writes
+  nothing (`MatrixFileError::FollowTimeNotKept`), so the configuration tool
+  refuses it; and `MatrixFile::read` refuses one, so the Nexus does not start.
+- **The sessions listed at the start** (codex-harness-nexus 1.6.0, "At its
+  start"). `Codex::begin`, before either socket is accepted on, emits
+  `LoadedList` to each socket a session is kept on: a session is Up only
+  where Codex lists it loaded, and a socket that gives no list leaves its
+  sessions Down; each session Up is followed from the offset kept. The
+  translator is started beside the Nexus and may not listen yet, so at the
+  start a `LoadedList` no translator took (`Unsubmitted`, nothing done) is
+  emitted again after the admission's retry delay, until one takes it. A
+  `List` shares the listing (`servers_kept`, `loaded`, `listed`) and is
+  answered as before.
+- **A rollout under any day** (codex-harness-nexus 1.6.0, "The rollout,
+  under any day"). A Follow whose rollout is not found yet watches the
+  transcripts and every year, month and day under them, the newest and the
+  older, not the newest alone: a rollout created under any day, or a day
+  created under any month, is seen while the Follow waits.
+- DESIGN.md's "Not done" loses the three lines these close; it names the
+  subscriber's mailbox of harness-nexus 1.4.0 (the nexus library's, of nexus
+  1.6.0), which is not built here.
+- The tests are codex-harness-nexus-tests 0.3.1 (branch `notion-harness`).
+- The pins are unchanged: harness-nexus-library `1baa0d9`, capsule-nexus
+  `7710542` (Capsule 1.2.3), signal `f8483cd`, nexus `7708f8f`, translator
+  `ec49803` and `1c5c8f1`, datom-codec `f95ddde`, protos `e1d7e96`.
+
 ## 1.2.1 — a revision: the tests move to codex-harness-nexus-tests
 
 **Nothing moves together.** No contract, no file format and no behaviour

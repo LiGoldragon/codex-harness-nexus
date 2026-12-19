@@ -1,6 +1,6 @@
-# Codex Harness Nexus 1.2.1
+# Codex Harness Nexus 1.2.2
 
-From Notion codex-harness-nexus 1.5.0 (with harness-nexus 1.3.0, translator
+From Notion codex-harness-nexus 1.6.0 (with harness-nexus 1.4.0, translator
 0 and capsule-nexus 1.6.0, the Capsule's contract at `7710542`). 1.0.0 was
 drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
 Latest, its Matrix file and one answer; 1.1.1 was a revision on the audit of
@@ -13,7 +13,12 @@ that cannot be kept is Unconfigured; the quota tells its credits and a Redeem
 with none is Unredeemable; a turn that failed is told Failed; a subscriber is
 given each session's newest alone. A Matrix file of an earlier format is
 refused: there is no upgrade. In 1.2.1 its tests move to
-codex-harness-nexus-tests, and nothing it does changes.
+codex-harness-nexus-tests, and nothing it does changes. 1.2.2 builds what
+codex-harness-nexus 1.6.0 and harness-nexus 1.4.0 change of it, with no
+type moving: a Follow time of zero or less is not kept; at its start the
+Nexus asks each socket which sessions are loaded before it answers any
+input; a Follow sees a rollout created under any day. The subscriber's
+mailbox of harness-nexus 1.4.0, the nexus library's, is not built here.
 
 ## One Nexus, one translator
 
@@ -93,6 +98,18 @@ change or an input is reported on standard error and the Nexus goes on with
 the Matrix it holds. A `Configure` is written first: where the file cannot
 be written it is reported, answered `Unconfigured`, and nothing changes.
 
+### The Follow time, above zero
+
+A Follow waits for its time at most, and a time of zero or less is no time to
+wait: it would end every Follow Quiet at once and its loop emit the next at
+once. So it is not kept, by one rule written once (`codex_harness::FollowTime`,
+on the Capsule's `Milliseconds`, kept above zero): a `Configure.FollowTime`
+of zero or less is reported and answered `Unconfigured`, and nothing changes;
+`MatrixFile::create` refuses a Matrix that has one and writes nothing
+(`FollowTimeNotKept`), so the configuration tool refuses it; and
+`MatrixFile::read` refuses one too, so the Nexus does not start from it, and
+the file is left as it is.
+
 ### One writer, no upgrade
 
 The Nexus alone writes its Matrix file. `codex-harness-configuration` writes
@@ -114,8 +131,26 @@ The tests (in codex-harness-nexus-tests) write archives of the 1.1 layout,
 with no session, one and three, and none restores as this Matrix. The
 1.0-to-1.1 upgrade (`matrix_file::legacy`) is gone.
 
-The Nexus starts from the Matrix file it finds, whatever Latests it holds. A
-session kept up is followed again when the Nexus starts.
+The Nexus starts from the Matrix file it finds, whatever Latests it holds.
+
+### At its start
+
+Before any input is answered (`Codex::begin`, before either socket is
+accepted on), the Nexus emits `LoadedList` to each socket a session is kept
+on, as a `List` does: each session is Up where Codex lists it loaded and Down
+where it does not (its state rests, `State::down`), and each that is Up is
+followed from the offset kept. A socket that gives no list, refusing or not
+reached, is reported and lists nothing: its sessions are Down. So no session
+reads Up that Codex does not hold, and none is followed that is down. The
+Matrix is kept once the lists are applied.
+
+The pair launcher starts the translator beside the Nexus, so its socket may
+not listen yet when the Nexus begins. An emission no translator took
+(`Unobserved::Unsubmitted`) did nothing, so at the start each `LoadedList` is
+emitted again, unchanged, after the admission's retry delay, until a
+translator takes it (`Codex::reached`); a translator that never comes up ends
+the pair, and the Nexus with it. A Nexus that keeps no session emits nothing
+at its start.
 
 ## Each input, its emissions
 
@@ -127,7 +162,7 @@ session kept up is followed again when the Nexus starts.
 | `Resume` | `ThreadResume`; then Follow from the offset kept | Up | `Resumed`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
 | `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now; Down: none | its id joins `Resets` until its next Rested; Down: nothing; Down where the unload is done and the resume fails | `Reset`, when the reset is done or kept, and at once where its harness is down (no Latest looked up); `Refused.n` (or `Unobserved`) if the reset at once fails; `Unlaunchable`, with no emission and nothing kept, where its harness is up and its model has no Latest |
 | `End` | `ThreadArchive` | leaves; a last `Changed` tells it `Ended` | `Ended`; `Refused.n` |
-| `List` | `LoadedList`, to each socket a session is kept on, within the time configured now | Up where Codex lists it loaded, Down where not; a socket that cannot be listed (refusing, or not reached) is reported and lists nothing, so its sessions are Down | `Listed` |
+| `List` | `LoadedList`, to each socket a session is kept on, within the time configured now (as at the start) | Up where Codex lists it loaded, Down where not; a socket that cannot be listed (refusing, or not reached) is reported and lists nothing, so its sessions are Down | `Listed` |
 | `Subscribe` | none | none | `Subscribed`, once, then `Changed` and `Failed` |
 | `Send` | `TurnStart` | none | `Sent`; `Down` where its harness is down |
 | `Interrupt` | `TurnInterrupt` | none | `Interrupted`; `Down` where its harness is down |
@@ -288,9 +323,12 @@ are walked for the file whose name ends in the thread's id. Once found, its
 path is remembered, by the transcripts and the session, for the translator's
 life, and no later Follow of the session walks the tree again: it watches
 that file alone (inotify, `MODIFY`). While it is not found, the Follow
-watches only what it can be created in, the transcripts and their newest
-year, month and day (`CREATE`, `MOVED_TO`), or the nearest directory above
-the transcripts while they do not exist, and looks again after each wake. A
+watches what it can be created in, the transcripts and every year, month and
+day under them, the newest and the older (`CREATE`, `MOVED_TO`), or the
+nearest directory above the transcripts while they do not exist, and looks
+again, watching anew every directory there is then, after each wake: a
+rollout created under any day, or a day created under any month, is seen
+while the Follow waits. A
 remembered rollout that can no longer be read is forgotten, to be found
 again. `rollout::remembered_rollout` reads the one remembered for a session.
 The Follow waits until the rollout is longer than the offset by a
@@ -321,20 +359,14 @@ The shared serving does both sockets. The bare contract is the call on each
 admission; nobody is kept out of it. The meta socket carries `Configure`
 only: `Server` (the socket sessions are started on from now, and the time
 every call is made within), `Transcripts`, `Latest` (it replaces the Latest
-of its model's variant and pushes the new one) and `FollowTime`. Each is
-answered `Configured` once the file is written, or `Unconfigured`, with
-nothing changed, where it cannot be.
+of its model's variant and pushes the new one) and `FollowTime` (above zero:
+one of zero or less is `Unconfigured`). Each is answered `Configured` once
+the file is written, or `Unconfigured`, with nothing changed, where it cannot
+be.
 
 ## Not done
 
-- A session kept Up when the pair last ended is followed again when it
-  starts, though the translator that held its thread is gone: it is Down
-  only once a List finds it so (each of its Follows ends Quiet meanwhile).
-- A Follow time of zero, or below, makes every Follow end Quiet at once and
-  its loop emit the next at once: the Nexus does not refuse such a
-  configuration.
-- A rollout created in a directory older than the newest day is not seen
-  until the Follow is emitted again: Codex creates a rollout under the day it
-  is begun.
+- The subscriber's mailbox is this repository's own (see "Subscribing"), not
+  the nexus library's of Notion nexus 1.6.0, which harness-nexus 1.4.0 names.
 - The Matrix file carries no digest of the type it holds; see "One writer,
   no upgrade".

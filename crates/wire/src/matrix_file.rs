@@ -10,9 +10,14 @@
 //! place is given a new file by the configuration tool. The file carries no
 //! mark of the type it holds, as the nexus library offers none: an earlier
 //! format is told by its failing to restore, not by a digest.
+//!
+//! A Matrix whose Follow time is zero or less is neither read nor created:
+//! the Nexus does not start from it, and the configuration tool writes
+//! nothing.
 
-use capsule::signal::Latests;
+use capsule::signal::{Latests, Milliseconds};
 use codex_harness::matrix::{Configuration, Kept, Resets, Sessions};
+use codex_harness::FollowTime;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -92,6 +97,11 @@ pub enum MatrixFileError {
     Unarchived { path: PathBuf, error: String },
     /// A file is there already, and only the Nexus writes over it.
     Present { path: PathBuf },
+    /// The configuration's Follow time is zero or less, which is not kept.
+    FollowTimeNotKept {
+        path: PathBuf,
+        milliseconds: Milliseconds,
+    },
 }
 
 impl std::fmt::Display for MatrixFileError {
@@ -107,6 +117,12 @@ impl std::fmt::Display for MatrixFileError {
                 formatter,
                 "{}: a Matrix file is there already; only the Nexus writes over it",
                 path.display()
+            ),
+            Self::FollowTimeNotKept { path, milliseconds } => write!(
+                formatter,
+                "{}: the Follow time {} is zero or less, and a Follow time is kept only above zero",
+                path.display(),
+                milliseconds.0
             ),
         }
     }
@@ -131,15 +147,31 @@ impl MatrixFile {
     }
 
     /// The archive at the path, restored; a file of an earlier format is
-    /// refused, `Unarchived`.
+    /// refused, `Unarchived`, and one whose Follow time is zero or less,
+    /// `FollowTimeNotKept`.
     pub fn read(&self) -> Result<Matrix, MatrixFileError> {
         let bytes = std::fs::read(&self.path).map_err(|error| self.unreachable(error))?;
-        Signal::<Matrix>::from(bytes)
-            .restore()
-            .map_err(|error| MatrixFileError::Unarchived {
+        let matrix = Signal::<Matrix>::from(bytes).restore().map_err(|error| {
+            MatrixFileError::Unarchived {
                 path: self.path.clone(),
                 error: error.to_string(),
+            }
+        })?;
+        self.follow_time_kept(&matrix)?;
+        Ok(matrix)
+    }
+
+    /// The Matrix's Follow time, where it is kept: above zero.
+    fn follow_time_kept(&self, matrix: &Matrix) -> Result<(), MatrixFileError> {
+        let milliseconds = matrix.configuration.milliseconds;
+        if milliseconds.is_kept() {
+            Ok(())
+        } else {
+            Err(MatrixFileError::FollowTimeNotKept {
+                path: self.path.clone(),
+                milliseconds,
             })
+        }
     }
 
     /// The Matrix archived whole beside the path, then renamed over it, so a
@@ -152,8 +184,10 @@ impl MatrixFile {
 
     /// The first Matrix of a place, written only where there is none: archived
     /// whole beside the path, then linked to it, which the file system
-    /// refuses where a file is there, `Present`.
+    /// refuses where a file is there, `Present`. A Follow time of zero or
+    /// less is refused, `FollowTimeNotKept`, and nothing is written.
     pub fn create(&self, matrix: &Matrix) -> Result<(), MatrixFileError> {
+        self.follow_time_kept(matrix)?;
         let next = self.beside(matrix)?;
         let linked = std::fs::hard_link(&next, &self.path);
         let _ = std::fs::remove_file(&next);

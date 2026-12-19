@@ -11,7 +11,8 @@
 //! name ends in the session's id. Once found, its path is remembered for the
 //! translator's life, and every later Follow of the session watches that
 //! file alone. While it is not found, what is watched is what it can be
-//! created in: the transcripts and their newest year, month and day.
+//! created in: the transcripts and every year, month and day under them, the
+//! newest and the older, so a rollout created under any day is seen.
 //!
 //! A Follow waits for as long as its time, and no longer: the time passing
 //! with no growth ends it Quiet. Each wait is also a wait on the breaking of
@@ -199,20 +200,11 @@ fn found(transcripts: &Path, session: &str) -> Option<PathBuf> {
         .map(|entry| entry.path())
 }
 
-/// The directory under `parent` whose name sorts last: the newest year, month
-/// or day, as Codex names them.
-fn newest(parent: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(parent)
-        .ok()?
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .max_by_key(|entry| entry.file_name())
-        .map(|entry| entry.path())
-}
-
 /// What a rollout not yet written can be created in: the transcripts, and
-/// their newest year, month and day as far as they exist; or, where the
-/// transcripts are not there yet, the nearest directory above them that is.
+/// every year, month and day under them that exists, the newest and the
+/// older (a year or a month is watched for the day created in it); or, where
+/// the transcripts are not there yet, the nearest directory above them that
+/// is.
 fn creatable(transcripts: &Path) -> io::Result<Vec<PathBuf>> {
     if !transcripts.is_dir() {
         return transcripts
@@ -221,14 +213,7 @@ fn creatable(transcripts: &Path) -> io::Result<Vec<PathBuf>> {
             .map(|nearest| vec![nearest.to_path_buf()])
             .ok_or_else(|| io::ErrorKind::NotFound.into());
     }
-    let mut directories = vec![transcripts.to_path_buf()];
-    while directories.len() <= DEPTH {
-        let Some(next) = directories.last().and_then(|last| newest(last)) else {
-            break;
-        };
-        directories.push(next);
-    }
-    Ok(directories)
+    Ok(tree(transcripts, DEPTH))
 }
 
 /// Blocks until the kernel says something happened under what is watched,
