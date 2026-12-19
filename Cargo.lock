@@ -51,8 +51,8 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "capsule-contract"
-version = "1.2.0"
-source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=82094365edacc2d2b1371163200d562028c14734#82094365edacc2d2b1371163200d562028c14734"
+version = "1.2.3"
+source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=771054274df7f9db54821b210bb540376fe40eb3#771054274df7f9db54821b210bb540376fe40eb3"
 dependencies = [
  "datom-codec",
  "harness-nexus-library",
@@ -78,7 +78,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "codex-harness-contract"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "capsule-contract",
  "datom-codec",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -119,7 +119,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-translator"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-wire"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -274,8 +274,8 @@ dependencies = [
 
 [[package]]
 name = "harness-nexus-library"
-version = "1.0.0"
-source = "git+https://github.com/LiGoldragon/harness-nexus-library?rev=27361f3ccf8345594edf3b77c151d8095f2c6984#27361f3ccf8345594edf3b77c151d8095f2c6984"
+version = "1.0.2"
+source = "git+https://github.com/LiGoldragon/harness-nexus-library?rev=1baa0d911f8ce018edc860c225a91ca54b4902e9#1baa0d911f8ce018edc860c225a91ca54b4902e9"
 dependencies = [
  "datom-codec",
  "protos",
@@ -336,8 +336,8 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loom"
-version = "1.2.0"
-source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=82094365edacc2d2b1371163200d562028c14734#82094365edacc2d2b1371163200d562028c14734"
+version = "1.2.3"
+source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=771054274df7f9db54821b210bb540376fe40eb3#771054274df7f9db54821b210bb540376fe40eb3"
 dependencies = [
  "datom-codec",
  "protos",
@@ -362,8 +362,8 @@ dependencies = [
 
 [[package]]
 name = "message"
-version = "1.2.0"
-source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=82094365edacc2d2b1371163200d562028c14734#82094365edacc2d2b1371163200d562028c14734"
+version = "1.2.3"
+source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=771054274df7f9db54821b210bb540376fe40eb3#771054274df7f9db54821b210bb540376fe40eb3"
 dependencies = [
  "datom-codec",
  "protos",

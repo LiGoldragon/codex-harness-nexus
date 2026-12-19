@@ -6,14 +6,27 @@
 //! offset read so far, reads to the last whole line, reads each row by its
 //! `payload.type` into a row type of this module's own, tells the events the
 //! rows mean, and drops the rows.
+//!
+//! A rollout is found one way: the transcripts are walked for the file whose
+//! name ends in the session's id. Once found, its path is remembered for the
+//! translator's life, and every later Follow of the session watches that
+//! file alone. While it is not found, what is watched is what it can be
+//! created in: the transcripts and their newest year, month and day.
+//!
+//! Each wait is also a wait on the breaking of the connection that holds the
+//! session's thread: where it breaks first, the wait is dropped and the
+//! Follow ends with nothing told.
 
 use harness::{Event, Offset, Tokens};
+use rustix::event::{poll, PollFd, PollFlags};
 use rustix::fs::inotify;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// How many directories below the transcripts a rollout lies: the year, the
 /// month and the day.
@@ -91,6 +104,16 @@ pub fn events(lines: &str) -> Vec<Event> {
         .collect()
 }
 
+/// The rollouts found, for the translator's life: each by the transcripts it
+/// lies under and the session it is of.
+fn remembered() -> MutexGuard<'static, HashMap<(String, String), PathBuf>> {
+    static REMEMBERED: OnceLock<Mutex<HashMap<(String, String), PathBuf>>> = OnceLock::new();
+    REMEMBERED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The directories that lie under `root`, `depth` levels down at most, and
 /// `root` itself.
 fn tree(root: &Path, depth: usize) -> Vec<PathBuf> {
@@ -108,7 +131,8 @@ fn tree(root: &Path, depth: usize) -> Vec<PathBuf> {
 }
 
 /// The rollout of the session, where it exists: the file under the
-/// transcripts whose name ends in the session's id.
+/// transcripts whose name ends in the session's id. The one way a rollout is
+/// found.
 fn found(transcripts: &Path, session: &str) -> Option<PathBuf> {
     let ending = format!("-{session}.jsonl");
     tree(transcripts, DEPTH)
@@ -125,41 +149,95 @@ fn found(transcripts: &Path, session: &str) -> Option<PathBuf> {
         .map(|entry| entry.path())
 }
 
-/// Blocks until the kernel says something happened under what is watched.
-fn wait(watching: &OwnedFd) -> io::Result<()> {
-    let mut events = [0u8; 4096];
-    rustix::io::read(watching, &mut events)?;
-    Ok(())
+/// The directory under `parent` whose name sorts last: the newest year, month
+/// or day, as Codex names them.
+fn newest(parent: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(parent)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .max_by_key(|entry| entry.file_name())
+        .map(|entry| entry.path())
 }
 
-/// The rollout of the session, waited for until it exists. Every directory
-/// under the transcripts is watched for what is created in it, or, where the
-/// transcripts are not there yet, the nearest directory that is.
-fn rollout(transcripts: &Path, session: &str) -> io::Result<PathBuf> {
+/// What a rollout not yet written can be created in: the transcripts, and
+/// their newest year, month and day as far as they exist; or, where the
+/// transcripts are not there yet, the nearest directory above them that is.
+fn creatable(transcripts: &Path) -> io::Result<Vec<PathBuf>> {
+    if !transcripts.is_dir() {
+        return transcripts
+            .ancestors()
+            .find(|ancestor| ancestor.is_dir())
+            .map(|nearest| vec![nearest.to_path_buf()])
+            .ok_or_else(|| io::ErrorKind::NotFound.into());
+    }
+    let mut directories = vec![transcripts.to_path_buf()];
+    while directories.len() <= DEPTH {
+        let Some(next) = directories.last().and_then(|last| newest(last)) else {
+            break;
+        };
+        directories.push(next);
+    }
+    Ok(directories)
+}
+
+/// How a wait ended.
+enum Waited {
+    /// Something happened under what is watched.
+    Happened,
+    /// The connection that holds the session's thread broke.
+    Broken,
+}
+
+/// Blocks until the kernel says something happened under what is watched, or
+/// that the connection holding the session's thread broke: the read end of
+/// its pipe hangs up.
+fn wait(watching: &OwnedFd, breaking: Option<BorrowedFd<'_>>) -> io::Result<Waited> {
+    let mut polled = vec![PollFd::new(watching, PollFlags::IN)];
+    polled.extend(breaking.map(|breaking| PollFd::from_borrowed_fd(breaking, PollFlags::IN)));
+    poll(&mut polled, None)?;
+    if polled[1..]
+        .iter()
+        .any(|breaking| !breaking.revents().is_empty())
+    {
+        return Ok(Waited::Broken);
+    }
+    let mut events = [0u8; 4096];
+    rustix::io::read(watching, &mut events)?;
+    Ok(Waited::Happened)
+}
+
+/// The rollout of the session: the one remembered, or the one found and
+/// remembered from now, waited for until it exists; none where the
+/// connection breaks first.
+fn rollout(
+    transcripts: &str,
+    session: &str,
+    breaking: Option<BorrowedFd<'_>>,
+) -> io::Result<Option<PathBuf>> {
+    let key = (transcripts.to_owned(), session.to_owned());
+    if let Some(path) = remembered().get(&key) {
+        return Ok(Some(path.clone()));
+    }
+    let root = Path::new(transcripts);
     let watching = inotify::init(inotify::CreateFlags::CLOEXEC)?;
     loop {
-        // Watched before it is looked at, so what is created between the two
-        // is not missed.
-        let existing: Vec<PathBuf> = if transcripts.is_dir() {
-            tree(transcripts, DEPTH)
-        } else {
-            transcripts
-                .ancestors()
-                .find(|ancestor| ancestor.is_dir())
-                .map(|nearest| vec![nearest.to_path_buf()])
-                .ok_or(io::ErrorKind::NotFound)?
-        };
-        for directory in existing {
+        // Watched before it is looked for, so what is created between the
+        // two is not missed.
+        for directory in creatable(root)? {
             inotify::add_watch(
                 &watching,
                 &directory,
                 inotify::WatchFlags::CREATE | inotify::WatchFlags::MOVED_TO,
             )?;
         }
-        if let Some(path) = found(transcripts, session) {
-            return Ok(path);
+        if let Some(path) = found(root, session) {
+            remembered().insert(key, path.clone());
+            return Ok(Some(path));
         }
-        wait(&watching)?;
+        if let Waited::Broken = wait(&watching, breaking)? {
+            return Ok(None);
+        }
     }
 }
 
@@ -179,23 +257,51 @@ fn whole_lines(path: &Path, offset: i64) -> io::Result<Option<Vec<u8>>> {
         .map(|last| bytes[..=last].to_vec()))
 }
 
-/// What the session's rollout tells after the offset, waiting for the rollout
-/// to exist and to be longer than the offset by a whole line.
-pub fn follow(transcripts: &str, session: &str, offset: Offset) -> io::Result<Followed> {
-    let path = rollout(Path::new(transcripts), session)?;
+/// What the rollout tells after the offset, waiting, with that file alone
+/// watched, until it is longer than the offset by a whole line; none where
+/// the connection breaks while it waits. What it holds already is told
+/// though the connection broke.
+fn grown(
+    path: &Path,
+    offset: Offset,
+    breaking: Option<BorrowedFd<'_>>,
+) -> io::Result<Option<Followed>> {
     let watching = inotify::init(inotify::CreateFlags::CLOEXEC)?;
     loop {
         // Watched before it is measured, as the directories are.
-        inotify::add_watch(&watching, &path, inotify::WatchFlags::MODIFY)?;
-        if let Some(lines) = whole_lines(&path, offset.0)? {
+        inotify::add_watch(&watching, path, inotify::WatchFlags::MODIFY)?;
+        if let Some(lines) = whole_lines(path, offset.0)? {
             let read = i64::try_from(lines.len()).unwrap_or(i64::MAX);
-            return Ok(Followed {
+            return Ok(Some(Followed {
                 events: events(&String::from_utf8_lossy(&lines)),
                 offset: Offset(offset.0.saturating_add(read)),
-            });
+            }));
         }
-        wait(&watching)?;
+        if let Waited::Broken = wait(&watching, breaking)? {
+            return Ok(None);
+        }
     }
+}
+
+/// What the session's rollout tells after the offset, waiting for the rollout
+/// to exist and to be longer than the offset by a whole line; none where
+/// `breaking`, the read end of the pipe of the connection that holds the
+/// session's thread, hangs up while it waits. A remembered rollout that can
+/// no longer be read is forgotten, to be found again by the next Follow.
+pub fn follow(
+    transcripts: &str,
+    session: &str,
+    offset: Offset,
+    breaking: Option<BorrowedFd<'_>>,
+) -> io::Result<Option<Followed>> {
+    let Some(path) = rollout(transcripts, session, breaking)? else {
+        return Ok(None);
+    };
+    let followed = grown(&path, offset, breaking);
+    if followed.is_err() {
+        remembered().remove(&(transcripts.to_owned(), session.to_owned()));
+    }
+    followed
 }
 
 #[cfg(test)]
@@ -243,13 +349,13 @@ mod tests {
         // The third line is not whole yet.
         std::fs::write(&path, format!("{first}{second}{COMPLETE}")).expect("a rollout");
         let transcripts = directory.to_str().expect("a path");
-        let followed = follow(transcripts, "abc", Offset(0)).expect("a follow");
+        let followed = follow(transcripts, "abc", Offset(0), None).expect("a follow");
         assert_eq!(
             followed,
-            Followed {
+            Some(Followed {
                 events: vec![Event::PromptSubmitted, Event::ContextSize(Tokens(20_211))],
                 offset: Offset((first.len() + second.len()) as i64),
-            }
+            })
         );
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -272,9 +378,120 @@ mod tests {
                 std::fs::write(&path, format!("{ABORTED}\n")).expect("written");
             })
         };
-        let followed = follow(&transcripts, "late", Offset(0)).expect("a follow");
-        assert_eq!(followed.events, vec![Event::Interrupted]);
+        let followed = follow(&transcripts, "late", Offset(0), None).expect("a follow");
+        assert_eq!(
+            followed.map(|followed| followed.events),
+            Some(vec![Event::Interrupted])
+        );
         writer.join().expect("the writer");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// A Follow waited on in a thread of its own, ended by closing the write
+    /// end of the pipe it waits on, as a connection that breaks does; it
+    /// tells nothing.
+    fn ended_by_its_breaking(transcripts: String, session: &'static str) {
+        let (breaking, unbroken) = std::io::pipe().expect("a pipe");
+        let (told, answered) = std::sync::mpsc::channel();
+        let follower = std::thread::spawn(move || {
+            use std::os::fd::AsFd;
+            let followed = follow(&transcripts, session, Offset(0), Some(breaking.as_fd()));
+            told.send(followed.expect("a follow")).expect("told");
+        });
+        drop(unbroken);
+        assert_eq!(answered.recv().expect("an answer"), None);
+        follower.join().expect("the follower");
+    }
+
+    #[test]
+    fn a_follow_of_a_rollout_that_does_not_grow_ends_when_its_connection_breaks() {
+        let directory = std::env::temp_dir().join(format!("codex-ended-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let day = directory.join("2026/12/19");
+        std::fs::create_dir_all(&day).expect("a day");
+        std::fs::write(day.join("rollout-2026-12-19T01-00-00-still.jsonl"), "")
+            .expect("a rollout that is not written again");
+        ended_by_its_breaking(directory.to_str().expect("a path").to_owned(), "still");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_follow_of_a_rollout_that_never_comes_ends_when_its_connection_breaks() {
+        let directory = std::env::temp_dir().join(format!("codex-never-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(directory.join("2026/12/19")).expect("a day");
+        ended_by_its_breaking(directory.to_str().expect("a path").to_owned(), "never");
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn what_the_rollout_holds_is_told_though_its_connection_broke() {
+        let directory = std::env::temp_dir().join(format!("codex-told-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let day = directory.join("2026/12/19");
+        std::fs::create_dir_all(&day).expect("a day");
+        std::fs::write(
+            day.join("rollout-2026-12-19T01-00-00-told.jsonl"),
+            format!("{COMPLETE}\n"),
+        )
+        .expect("a rollout");
+        let (breaking, unbroken) = std::io::pipe().expect("a pipe");
+        drop(unbroken);
+        use std::os::fd::AsFd;
+        let followed = follow(
+            directory.to_str().expect("a path"),
+            "told",
+            Offset(0),
+            Some(breaking.as_fd()),
+        )
+        .expect("a follow");
+        assert_eq!(
+            followed.map(|followed| followed.events),
+            Some(vec![Event::TurnEnded])
+        );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_rollout_once_found_is_remembered_and_not_looked_for_again() {
+        let directory =
+            std::env::temp_dir().join(format!("codex-remembered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let first_day = directory.join("2026/12/19");
+        std::fs::create_dir_all(&first_day).expect("a day");
+        let started = format!("{STARTED}\n");
+        std::fs::write(
+            first_day.join("rollout-2026-12-19T01-00-00-kept.jsonl"),
+            &started,
+        )
+        .expect("a rollout");
+        let transcripts = directory.to_str().expect("a path");
+        let followed = follow(transcripts, "kept", Offset(0), None).expect("a follow");
+        assert_eq!(
+            followed.as_ref().map(|followed| &followed.events),
+            Some(&vec![Event::PromptSubmitted])
+        );
+        let path = first_day.join("rollout-2026-12-19T01-00-00-kept.jsonl");
+        assert_eq!(
+            remembered().get(&(transcripts.to_owned(), "kept".to_owned())),
+            Some(&path)
+        );
+        // A second file of the same id, which a search could find, is never
+        // looked at: the rollout remembered is the one followed.
+        let second_day = directory.join("2026/12/18");
+        std::fs::create_dir_all(&second_day).expect("a day");
+        std::fs::write(
+            second_day.join("rollout-2026-12-18T01-00-00-kept.jsonl"),
+            format!("{ABORTED}\n{ABORTED}\n"),
+        )
+        .expect("a stray");
+        std::fs::write(&path, format!("{started}{COMPLETE}\n")).expect("grown");
+        let followed =
+            follow(transcripts, "kept", Offset(started.len() as i64), None).expect("a follow");
+        assert_eq!(
+            followed.map(|followed| followed.events),
+            Some(vec![Event::TurnEnded])
+        );
         let _ = std::fs::remove_dir_all(directory);
     }
 }

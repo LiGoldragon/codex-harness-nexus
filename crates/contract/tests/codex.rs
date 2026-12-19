@@ -587,3 +587,50 @@ fn a_follow_reads_the_rollout_of_its_session_into_events() {
     ));
     let _ = std::fs::remove_dir_all(directory);
 }
+
+/// Transcripts under which no rollout is ever written.
+fn empty_transcripts(label: &str) -> (PathBuf, Transcripts) {
+    let directory = std::env::temp_dir().join(format!(
+        "codex-{label}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("the transcripts");
+    let transcripts = Transcripts(directory.to_string_lossy().into_owned());
+    (directory, transcripts)
+}
+
+#[test]
+fn a_follow_of_a_thread_whose_connection_broke_ends_unanswered() {
+    // The server ends the connection after the handshake and the start: the
+    // thread it started for that connection is unloaded.
+    let fake = FakeServer::new(
+        Box::new(|method, _| match method {
+            "thread/start" => Ok(json!({ "thread": { "id": "held-then-broken" } })),
+            _ => Err(-32601),
+        }),
+        Some(2),
+    );
+    let started = ThreadStart_Data {
+        server: fake.server(),
+        directory: Directory("/work".into()),
+        model: model(),
+        model_id: model_id(),
+    }
+    .emit();
+    assert_eq!(
+        started,
+        Ok(Starting_Data::Started(session("held-then-broken")))
+    );
+    let (directory, transcripts) = empty_transcripts("broken");
+    // Its rollout never comes; the broken connection ends the wait.
+    let followed = Follow_Data {
+        transcripts,
+        session_id: session("held-then-broken"),
+        offset: Offset(0),
+    }
+    .emit();
+    assert_eq!(followed, Err(Unobserved::Unanswered));
+    let _ = std::fs::remove_dir_all(directory);
+}

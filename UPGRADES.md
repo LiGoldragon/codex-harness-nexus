@@ -1,5 +1,82 @@
 # Upgrades
 
+## 1.1.1 — a revision on the tranche 2 audit: strict transitions, broken connections, resets under one lock, the Matrix written on change
+
+**Move the pair and every peer that greets it together; the Matrix file is
+read as it is.** The Matrix's format is unchanged (no type in it moved, and a
+1.1.0 file reads as before, with no upgrade), so this is a revision. This
+repository's Ethos is unchanged, but each greeting covers the Capsule's
+contract it imports, which moved at Capsule 1.2.1 (`Latests` was added to its
+signal), so a 1.1.0 peer is refused with the new digest:
+
+| Greeting | 1.1.0 | 1.1.1 |
+|---|---|---|
+| public socket | `-4451012171367833990` | `-120552559755207485` |
+| meta socket | `-8982021780739134497` | `-5926893663082162325` |
+
+Every member is 1.1.1.
+
+- **Pins** (audit A1, Codex 1): harness-nexus-library 1.0.2 at `1baa0d9`
+  (from 1.0.0 at `27361f3`), whose `State::after` follows the diagram of
+  harness-nexus 1.3.0 strictly: an Ended session takes no event, Dry and
+  Rested take no TurnEnded or PermissionAsked, and a turn that ends while
+  Blocked ends as one that ends while Working. Its `State::down`, which the
+  Nexus already used, rests a session whose harness goes down.
+  `capsule-contract`, `loom` and `message` 1.2.3 at capsule-nexus `7710542`
+  (from 1.2.0 at `8209436`), which pins the same library and the translator
+  libraries at `1c5c8f1`, as here. One of each is in the lock. The effort's
+  word and the key Codex reads it under are now the Capsule's
+  (`Model::effort_word`, `capsule::effort::CODEX_EFFORT_CONFIGURATION_KEY`),
+  no longer a second copy here.
+- **A broken connection to Codex takes its sessions Down** (Codex 6). The
+  translator keeps, for each thread a connection started or resumed, the read
+  end of a pipe whose write end the connection drops when it breaks; the
+  Follow of that thread polls it beside its inotify watch and, when it hangs
+  up, ends with no outcome. The Nexus, reading a Follow of its current loop
+  that went unanswered, marks the session Down (its state rested), keeps the
+  Matrix and publishes the `Changed` at once, with no List; a `Send` or an
+  `Interrupt` then answers `Down`. A translator that is gone is read the same
+  way.
+- **A Server that cannot be listed lists nothing** (Codex 3). `List` no
+  longer answers `Refused` when one Server refuses or cannot be reached: that
+  Server is reported on standard error, its sessions are Down (each change
+  published), and the others are answered as before.
+- **Resets** (Codex 8, 9, 10). `HarnessReset` reads the session's presence
+  and state and either acts at once or pushes onto `Resets` under one hold of
+  the Matrix, so a Follow that lands between cannot leave it waiting a turn
+  more; it answers `Reset` when the reset is done or kept. A reset due whose
+  model has no Latest by then is dropped from `Resets`, reported on standard
+  error, and the session's `Changed` published. A reset, at once or due,
+  whose unload is done and whose resume fails or goes unobserved leaves the
+  session Down, kept and published by its `Changed` (at once, it answers the
+  resume's `Refused.n` or `Unobserved`).
+- **The Matrix written on change** (A3, Codex 7). The file is written only
+  where the Matrix tells more than the file beyond the offsets (state,
+  tokens, presence, work in flight, Server, directory, the sessions, the
+  resets, the configuration). A Follow that moved only the offset costs no
+  write; its offset is written with the next change of anything else. A
+  Nexus that stops between reads those rows again from the offset written;
+  they changed nothing the first time and change nothing again.
+- **A rollout found once** (Codex 11). The translator remembers, for its
+  life, each session's rollout path once found (by the transcripts and the
+  session), and every later Follow of the session watches that file alone,
+  with no walk of the transcripts. While it is not found, the Follow watches
+  only the transcripts and their newest year, month and day, and finds it
+  one way, by walking for the name that ends in the thread's id. A
+  remembered rollout that can no longer be read is forgotten.
+- **Not in this revision.** A Follow of a session taken down by `Stop` or
+  `End`, or of an adopted id whose rollout never comes, still waits until its
+  rollout grows or its connection breaks (audit A2, Codex 2): 1.2.0 gives
+  each Follow a time. The tests stay in this repository.
+- **Tests.** A Server that cannot be listed beside one that can; a Follow
+  that goes unanswered taking its session Down, published and kept; a reset
+  at once and a kept reset whose resume fails; a reset due whose model has no
+  Latest; rows that move only the offset; the Matrix's comparison beyond the
+  offsets; a Follow ended by its connection's breaking, whether the rollout
+  exists or not, and what the rollout holds told all the same; a rollout
+  remembered once found; a Follow of a thread whose fake app-server closed
+  the connection.
+
 ## 1.1.0 — from Notion codex-harness-nexus 1.2.0
 
 **Move the peers together; the Matrix file is upgraded on open.** The public

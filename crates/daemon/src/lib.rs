@@ -9,7 +9,14 @@
 //! thread of its own emits it, applies the events it answers with, and emits
 //! it again. Each loop has an epoch; a Stop, an End, a Resume or a List that
 //! finds the harness gone makes the loop's epoch stale, and a Follow that
-//! answers late is dropped unread, to be read again from the offset kept.
+//! answers late is dropped unread, to be read again from the offset kept. A
+//! Follow that goes unanswered tells that the connection that held the
+//! session's thread broke, or that the translator is gone: the session's
+//! harness is down, and that is kept and published at once.
+//!
+//! The Matrix is kept whole in its file only when it tells more than the file
+//! does beyond the offsets: how far each rollout was read is written with the
+//! next change of anything else.
 
 use capsule::signal::{Directory, Model};
 use codex_harness::emission::{
@@ -129,9 +136,12 @@ impl Following for ObservedSessions {
     }
 }
 
-/// What the Nexus holds, and what it keeps of the loops that follow.
+/// What the Nexus holds, what its file holds, and what it keeps of the
+/// loops that follow.
 struct Working {
     matrix: Matrix,
+    /// The Matrix as its file was last written with it.
+    written: Matrix,
     /// The epoch of the loop that follows each session now.
     loops: HashMap<SessionId, u64>,
     last_epoch: u64,
@@ -163,6 +173,20 @@ impl Working {
 
     fn current(&self, session: &SessionId, epoch: u64) -> bool {
         self.loops.get(session) == Some(&epoch)
+    }
+
+    /// A session's Server, Model and the id its Model is started with, if its
+    /// Model has a Latest: what an emission for it carries; `Unknown` where
+    /// the session is not kept.
+    fn placed(&self, session: &SessionId) -> Result<Placed, Output> {
+        let kept = self.kept(session).ok_or(Output::Unknown)?;
+        Ok(Placed {
+            server: kept.server.clone(),
+            model: kept.observed.model.clone(),
+            model_id: self.matrix.model_id(&kept.observed.model).cloned(),
+            state: kept.observed.state.clone(),
+            presence: kept.observed.presence.clone(),
+        })
     }
 }
 
@@ -245,6 +269,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
         Self {
             held: Arc::new(Held {
                 working: Mutex::new(Working {
+                    written: matrix.clone(),
                     matrix,
                     loops: HashMap::new(),
                     last_epoch: 0,
@@ -305,12 +330,18 @@ impl<Carrying: Emitter> Codex<Carrying> {
             .collect()
     }
 
-    /// The Matrix kept whole where it lives, beside and then renamed. A Matrix
-    /// that cannot be written is reported, and the Nexus goes on with it as it
-    /// is held.
-    fn keep(&self, working: &Working) {
-        if let Err(error) = self.held.matrix_file.write(&working.matrix) {
-            eprintln!("Codex Harness Nexus could not keep its Matrix: {error}");
+    /// The Matrix kept whole where it lives, beside and then renamed, where it
+    /// tells more than the file does beyond the offsets; the offsets alone
+    /// are written with the next change of anything else. A Matrix that
+    /// cannot be written is reported, and the Nexus goes on with it as it is
+    /// held.
+    fn keep(&self, working: &mut Working) {
+        if !working.matrix.changed_beyond_offsets(&working.written) {
+            return;
+        }
+        match self.held.matrix_file.write(&working.matrix) {
+            Ok(()) => working.written = working.matrix.clone(),
+            Err(error) => eprintln!("Codex Harness Nexus could not keep its Matrix: {error}"),
         }
     }
 
@@ -345,8 +376,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
     }
 
     /// The session's Follow, emitted again and again while its epoch is the
-    /// current one and its harness is up. A Follow that is refused or
-    /// unobserved ends the loop; a List sets it going again.
+    /// current one and its harness is up, until one ends without events.
     fn following(self, session: SessionId, epoch: u64) {
         loop {
             let follow = {
@@ -365,16 +395,8 @@ impl<Carrying: Emitter> Codex<Carrying> {
             };
             let followed = match self.emitted::<Following_Data>(Emission::Follow(follow)) {
                 Ok(Following_Data::Followed(followed)) => followed,
-                refused => {
-                    let mut working = self.working();
-                    if working.current(&session, epoch) {
-                        Self::unfollow(&mut working, &session);
-                    }
-                    eprintln!(
-                        "Codex Harness Nexus follows {} no more: {:?}",
-                        session.0,
-                        refused.err()
-                    );
+                ended => {
+                    self.unfollowed(&session, epoch, ended);
                     return;
                 }
             };
@@ -385,10 +407,34 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
     }
 
+    /// A Follow of the current loop that ended without events. One that went
+    /// unanswered tells that the connection that held the session's thread
+    /// broke, or that the translator is gone: the session's harness is down,
+    /// kept and published at once. Any other end is reported, and a List that
+    /// finds the session up sets its loop going again.
+    fn unfollowed(&self, session: &SessionId, epoch: u64, ended: Result<Following_Data, Output>) {
+        let mut working = self.working();
+        if !working.current(session, epoch) {
+            return;
+        }
+        Self::unfollow(&mut working, session);
+        match ended {
+            Err(Output::Unobserved(Unobserved::Unanswered)) => {
+                self.presented(&mut working, session, Presence::Down);
+                self.keep(&mut working);
+            }
+            ended => eprintln!(
+                "Codex Harness Nexus follows {} no more: {ended:?}",
+                session.0
+            ),
+        }
+    }
+
     /// What a Follow answered, applied to the session: each event moves its
     /// state and its tokens, and each change is published. A session whose
     /// harness is down has rested; a session whose reset waited for its next
-    /// Rested has it now.
+    /// Rested has it now. A reset due whose model has no Latest cannot be
+    /// done: it is reported, and the session's Changed is published.
     fn followed(
         &self,
         session: &SessionId,
@@ -424,6 +470,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
         let up = kept.observed.presence == Presence::Up;
         let resettable = kept.observed.state.resettable();
         let reset = (up && resettable).then(|| (kept.server.clone(), kept.observed.model.clone()));
+        let observed = kept.observed.clone();
         let waiting = working
             .matrix
             .resets
@@ -440,21 +487,33 @@ impl<Carrying: Emitter> Codex<Carrying> {
         if !up {
             Self::unfollow(&mut working, session);
         }
-        self.keep(&working);
-        let model_id = due
-            .as_ref()
-            .and_then(|(_, model)| working.matrix.model_id(model).cloned());
+        self.keep(&mut working);
         for change in changes {
             self.publish(change);
         }
-        drop(working);
-        if let (Some((server, model)), Some(model_id)) = (due, model_id) {
-            if let Err(output) = self.reset(server, session.clone(), model, model_id) {
-                eprintln!(
-                    "Codex Harness Nexus could not reset the harness of {}: {output:?}",
-                    session.0
-                );
+        let due = due.map(|(server, model)| {
+            let model_id = working.matrix.model_id(&model).cloned();
+            (server, model, model_id)
+        });
+        match due {
+            Some((server, model, Some(model_id))) => {
+                drop(working);
+                if let Err(output) = self.reset(server, session.clone(), model, model_id) {
+                    eprintln!(
+                        "Codex Harness Nexus could not reset the harness of {}: {output:?}",
+                        session.0
+                    );
+                }
             }
+            Some((_, _, None)) => {
+                eprintln!(
+                    "Codex Harness Nexus could not reset the harness of {}: {:?}",
+                    session.0,
+                    Output::Unlaunchable
+                );
+                self.publish(observed);
+            }
+            None => {}
         }
         if up {
             Next::Again
@@ -464,7 +523,9 @@ impl<Carrying: Emitter> Codex<Carrying> {
     }
 
     /// The harness of a session taken down and brought up again on the same
-    /// session, its tools loaded anew.
+    /// session, its tools loaded anew. A harness taken down and not brought
+    /// up again is down: the session is Down, kept and published by its
+    /// Changed, and the reset answers how the resume failed.
     fn reset(
         &self,
         server: Server,
@@ -479,31 +540,27 @@ impl<Carrying: Emitter> Codex<Carrying> {
             Stopping_Data::Stopped => {}
             Stopping_Data::Unstopped(code) => return Err(Output::Refused(code)),
         }
-        match self.emitted(Emission::ThreadResume(ThreadResume_Data {
+        let unresumed = match self.emitted(Emission::ThreadResume(ThreadResume_Data {
             server,
-            session_id: session,
+            session_id: session.clone(),
             model,
             model_id,
-        }))? {
-            Resuming_Data::Resumed => Ok(()),
-            Resuming_Data::Unresumed(code) => Err(Output::Refused(code)),
-        }
+        })) {
+            Ok(Resuming_Data::Resumed) => return Ok(()),
+            Ok(Resuming_Data::Unresumed(code)) => Output::Refused(code),
+            Err(unobserved) => unobserved,
+        };
+        let mut working = self.working();
+        self.presented(&mut working, &session, Presence::Down);
+        self.keep(&mut working);
+        Err(unresumed)
     }
 
     /// A session's Server, Model and the id its Model is started with, if its
     /// Model has a Latest: what an emission for it carries; `Unknown` where
     /// the session is not kept.
     fn placed(&self, session: &SessionId) -> Result<Placed, Output> {
-        let working = self.working();
-        let kept = working.kept(session).ok_or(Output::Unknown)?;
-        let model_id = working.matrix.model_id(&kept.observed.model).cloned();
-        Ok(Placed {
-            server: kept.server.clone(),
-            model: kept.observed.model.clone(),
-            model_id,
-            state: kept.observed.state.clone(),
-            presence: kept.observed.presence.clone(),
-        })
+        self.working().placed(session)
     }
 
     /// The session's presence made what it is, with what follows from it: a
@@ -615,7 +672,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
         let mut working = self.working();
         working.matrix.resets.0.retain(|waiting| waiting != session);
         self.presented(&mut working, session, Presence::Down);
-        self.keep(&working);
+        self.keep(&mut working);
         Ok(())
     }
 
@@ -636,25 +693,32 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
         // emitted anew.
         Self::unfollow(&mut working, session);
         self.presented(&mut working, session, Presence::Up);
-        self.keep(&working);
+        self.keep(&mut working);
         Ok(())
     }
 
+    /// What the session's state calls for, decided under one hold of the
+    /// Matrix: at once where it is Rested or Dry, or kept in `Resets` for its
+    /// next Rested, so no Follow that lands between can leave it waiting a
+    /// turn more. `Reset` answers when the reset is done or kept.
     fn harness_reset(&self, session: &SessionId) -> Result<(), Output> {
-        let placed = self.placed(session)?;
-        let model_id = placed.launchable()?;
-        if placed.presence == Presence::Down {
-            return Ok(());
-        }
-        if placed.state.resettable() {
-            return self.reset(placed.server, session.clone(), placed.model, model_id);
-        }
-        let mut working = self.working();
-        if !working.matrix.resets.0.contains(session) {
-            working.matrix.resets.0.push(session.clone());
-        }
-        self.keep(&working);
-        Ok(())
+        let (placed, model_id) = {
+            let mut working = self.working();
+            let placed = working.placed(session)?;
+            let model_id = placed.launchable()?;
+            if placed.presence == Presence::Down {
+                return Ok(());
+            }
+            if !placed.state.resettable() {
+                if !working.matrix.resets.0.contains(session) {
+                    working.matrix.resets.0.push(session.clone());
+                }
+                self.keep(&mut working);
+                return Ok(());
+            }
+            (placed, model_id)
+        };
+        self.reset(placed.server, session.clone(), placed.model, model_id)
     }
 
     fn end(&self, session: &SessionId) -> Result<(), Output> {
@@ -681,12 +745,14 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
         }
         working.matrix.resets.0.retain(|waiting| waiting != session);
         Self::unfollow(&mut working, session);
-        self.keep(&working);
+        self.keep(&mut working);
         Ok(())
     }
 
     /// Each session is Up where Codex lists it loaded on its Server, Down
-    /// where it does not.
+    /// where it does not. A Server that cannot be listed, refusing or not
+    /// reached, is reported and counts as listing nothing: its sessions are
+    /// Down, and the others are answered all the same.
     fn list(&self) -> Result<Vec<Observed>, Output> {
         let servers: Vec<Server> = {
             let working = self.working();
@@ -700,12 +766,19 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
         };
         let mut loaded = Vec::new();
         for server in servers {
-            match self.emitted(Emission::LoadedList(LoadedList_Data {
+            let sessions = match self.emitted(Emission::LoadedList(LoadedList_Data {
                 server: server.clone(),
-            }))? {
-                Listing_Data::Loaded(sessions) => loaded.push((server, sessions)),
-                Listing_Data::Unlisted(code) => return Err(Output::Refused(code)),
-            }
+            })) {
+                Ok(Listing_Data::Loaded(sessions)) => sessions,
+                unlisted => {
+                    eprintln!(
+                        "Codex Harness Nexus lists nothing loaded on {}: {unlisted:?}",
+                        server.0
+                    );
+                    Vec::new()
+                }
+            };
+            loaded.push((server, sessions));
         }
         let mut working = self.working();
         let held: Vec<(SessionId, Server)> = working
@@ -726,7 +799,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
             };
             self.presented(&mut working, &session, presence);
         }
-        self.keep(&working);
+        self.keep(&mut working);
         Ok(Self::every(&working))
     }
 
@@ -824,7 +897,7 @@ impl<Carrying: Emitter> codex_harness::meta::Answering for Codex<Carrying> {
             }
             Set::Latest(latest) => working.matrix.with_latest(latest.clone()),
         }
-        self.keep(&working);
+        self.keep(&mut working);
         Ok(set.clone())
     }
 }
@@ -1719,14 +1792,295 @@ mod tests {
     }
 
     #[test]
-    fn a_list_codex_refuses_changes_nothing() {
-        let fixture = started_fixture(
-            "list-refused",
-            vec![Ok(Outcome::Listing(Listing_Data::Unlisted(9)))],
+    fn a_server_that_cannot_be_listed_lists_nothing_and_the_others_are_answered() {
+        let fixture = fixture(
+            "list-unlisted",
+            vec![
+                started("s1"),
+                started("s2"),
+                started("s3"),
+                Ok(Outcome::Listing(Listing_Data::Unlisted(9))),
+                Err(Unobserved::Unsubmitted),
+                Ok(Outcome::Listing(Listing_Data::Loaded(vec![session("s3")]))),
+            ],
         );
-        let before = fixture.codex.observed();
-        assert_eq!(Input::List.answer(&fixture.codex), Output::Refused(9));
-        assert_eq!(fixture.codex.observed(), before);
+        let configure = |path| {
+            codex_harness::meta::Answerable::answer(
+                &codex_harness::meta::Input::Configure(Set::Server(server(path))),
+                &fixture.codex,
+            )
+        };
+        Input::Start(start()).answer(&fixture.codex);
+        configure("/run/gone.sock");
+        Input::Start(start()).answer(&fixture.codex);
+        configure("/run/other.sock");
+        Input::Start(start()).answer(&fixture.codex);
+        eventually("the three Follows", || {
+            fixture.scripted.follows().len() == 3
+        });
+        let mut next = subscription(&fixture.codex);
+        assert!(matches!(next(), Output::Subscribed(_)));
+        let listed = Input::List.answer(&fixture.codex);
+        let Output::Listed(listed) = listed else {
+            panic!("a list: {listed:?}");
+        };
+        assert_eq!(
+            listed
+                .iter()
+                .map(|observed| (observed.session_id.0.as_str(), observed.presence.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("s1", Presence::Down),
+                ("s2", Presence::Down),
+                ("s3", Presence::Up)
+            ]
+        );
+        assert_eq!(fixture.scripted.asked().len(), 6);
+        assert!(!fixture.codex.working().loops.contains_key(&session("s1")));
+        assert!(!fixture.codex.working().loops.contains_key(&session("s2")));
+        // Their going Down is published as any change is.
+        for id in ["s1", "s2"] {
+            let Output::Changed(changed) = next() else {
+                panic!("a change");
+            };
+            assert_eq!(
+                (changed.session_id, changed.presence),
+                (session(id), Presence::Down)
+            );
+        }
+    }
+
+    /// A subscription to the Nexus: each call is its next frame, as the
+    /// public socket writes it.
+    fn subscription<Carrying: Emitter>(codex: &Codex<Carrying>) -> impl FnMut() -> Output {
+        use futures_util::StreamExt;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let Reply::Subscribed(mut stream) =
+            PublicServing::answer(codex, (), Input::Subscribe, codex.bounds())
+        else {
+            panic!("a subscription is a stream");
+        };
+        move || {
+            let frame = runtime
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(2), stream.next()).await
+                })
+                .expect("a frame in time")
+                .expect("a frame");
+            <Codex<Carrying> as PublicServing>::subscribed(frame)
+        }
+    }
+
+    #[test]
+    fn a_follow_that_goes_unanswered_takes_its_session_down_and_publishes_it() {
+        let mut fixture = started_fixture("unanswered", vec![]);
+        fixture
+            .followed
+            .send(events(vec![Event::PromptSubmitted], 10))
+            .unwrap();
+        eventually("its next Follow", || fixture.scripted.follows().len() == 2);
+        let mut next = subscription(&fixture.codex);
+        assert!(matches!(next(), Output::Subscribed(_)));
+        // The connection that held its thread breaks: the translator ends
+        // its Follow with no answer.
+        drop(std::mem::replace(&mut fixture.followed, channel().0));
+        let Output::Changed(changed) = next() else {
+            panic!("a change");
+        };
+        assert_eq!(changed.presence, Presence::Down);
+        assert_eq!(changed.state, State::Flowing(Flow::Rested));
+        assert!(fixture.codex.working().loops.is_empty());
+        assert_eq!(
+            Input::Send(Send_Data {
+                session_id: session("s1"),
+                message: message::signal::Message::Notice("anything".into()),
+            })
+            .answer(&fixture.codex),
+            Output::Down
+        );
+        assert_eq!(fixture.scripted.follows().len(), 2);
+        assert_eq!(
+            MatrixFile::in_state(&fixture.state)
+                .open()
+                .expect("a Matrix")
+                .sessions
+                .0[0]
+                .observed
+                .presence,
+            Presence::Down
+        );
+    }
+
+    #[test]
+    fn a_reset_at_once_whose_resume_fails_leaves_the_session_down_kept_and_published() {
+        let fixture = started_fixture(
+            "reset-unresumed",
+            vec![
+                stopped(),
+                Ok(Outcome::Resuming(Resuming_Data::Unresumed(-32600))),
+            ],
+        );
+        let mut next = subscription(&fixture.codex);
+        assert!(matches!(next(), Output::Subscribed(_)));
+        assert_eq!(
+            Input::HarnessReset(session("s1")).answer(&fixture.codex),
+            Output::Refused(-32600)
+        );
+        let Output::Changed(changed) = next() else {
+            panic!("a change");
+        };
+        assert_eq!(
+            (changed.session_id, changed.presence),
+            (session("s1"), Presence::Down)
+        );
+        assert!(fixture.codex.working().loops.is_empty());
+        assert_eq!(
+            MatrixFile::in_state(&fixture.state)
+                .read()
+                .unwrap()
+                .sessions
+                .0[0]
+                .observed
+                .presence,
+            Presence::Down
+        );
+    }
+
+    #[test]
+    fn a_kept_reset_whose_resume_fails_leaves_the_session_down_kept_and_published() {
+        let fixture = started_fixture(
+            "kept-unresumed",
+            vec![stopped(), Err(Unobserved::Unanswered)],
+        );
+        fixture
+            .followed
+            .send(events(vec![Event::PromptSubmitted], 10))
+            .unwrap();
+        eventually("working", || {
+            state_of(&fixture, "s1") == Some(State::Flowing(Flow::Working))
+        });
+        assert_eq!(
+            Input::HarnessReset(session("s1")).answer(&fixture.codex),
+            Output::Reset
+        );
+        let mut next = subscription(&fixture.codex);
+        assert!(matches!(next(), Output::Subscribed(_)));
+        fixture
+            .followed
+            .send(events(vec![Event::TurnEnded], 20))
+            .unwrap();
+        let Output::Changed(rested) = next() else {
+            panic!("a change");
+        };
+        assert_eq!(
+            (rested.state, rested.presence),
+            (State::Flowing(Flow::Rested), Presence::Up)
+        );
+        let Output::Changed(down) = next() else {
+            panic!("a change");
+        };
+        assert_eq!(down.presence, Presence::Down);
+        assert_eq!(fixture.scripted.asked().len(), 3);
+        assert!(fixture.codex.matrix().resets.0.is_empty());
+        eventually("its loop ends", || fixture.codex.working().loops.is_empty());
+        let written = MatrixFile::in_state(&fixture.state).read().unwrap();
+        assert_eq!(written.sessions.0[0].observed.presence, Presence::Down);
+        assert!(written.resets.0.is_empty());
+    }
+
+    #[test]
+    fn a_reset_due_whose_model_has_no_latest_is_told_and_not_dropped_unsaid() {
+        let state = std::env::temp_dir().join(format!(
+            "codex-daemon-due-unlaunchable-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&state);
+        std::fs::create_dir_all(&state).expect("a state directory");
+        // A Matrix kept by a Nexus whose Luna had a Latest, opened under a
+        // configuration that has none: its session works, its reset kept.
+        let mut matrix = Matrix::of(configuration_without_luna());
+        let observed = Observed {
+            session_id: session("s1"),
+            thread_name: thread_name(),
+            model: Model::Luna(QuintupleEffort::High),
+            state: State::Flowing(Flow::Working),
+            tokens: Tokens(0),
+            presence: Presence::Up,
+        };
+        matrix.sessions.0.push(Kept {
+            observed: observed.clone(),
+            server: server("/run/codex.sock"),
+            directory: Directory("/work".into()),
+            offset: Offset(10),
+            work_id_vector: Vec::new(),
+        });
+        matrix.resets.0.push(session("s1"));
+        let (followed, follows) = channel();
+        let scripted = Arc::new(Scripted {
+            asked: Mutex::new(Vec::new()),
+            answers: Mutex::new(VecDeque::new()),
+            follows: Mutex::new(follows),
+        });
+        let codex = Codex::new(
+            matrix,
+            MatrixFile::in_state(&state),
+            Arc::clone(&scripted),
+            admission(),
+        );
+        codex.begin();
+        eventually("its Follow", || scripted.follows().len() == 1);
+        let mut next = subscription(&codex);
+        assert!(matches!(next(), Output::Subscribed(_)));
+        followed.send(events(vec![Event::TurnEnded], 20)).unwrap();
+        let rested = Observed {
+            state: State::Flowing(Flow::Rested),
+            ..observed
+        };
+        // Its Rested, and then the session's Changed that tells the reset
+        // could not be done: nothing is emitted, and it is kept no more.
+        assert_eq!(next(), Output::Changed(rested.clone()));
+        assert_eq!(next(), Output::Changed(rested));
+        assert!(scripted.asked().is_empty());
+        assert!(codex.matrix().resets.0.is_empty());
+        assert!(MatrixFile::in_state(&state)
+            .read()
+            .unwrap()
+            .resets
+            .0
+            .is_empty());
+        let _ = std::fs::remove_dir_all(&state);
+        drop(followed);
+    }
+
+    #[test]
+    fn rows_that_move_only_the_offset_are_written_with_the_next_change() {
+        let fixture = started_fixture("offset-only", vec![]);
+        let written = || {
+            MatrixFile::in_state(&fixture.state)
+                .read()
+                .unwrap()
+                .sessions
+                .0[0]
+                .offset
+        };
+        fixture.followed.send(events(vec![], 80)).unwrap();
+        eventually("the second Follow", || {
+            fixture.scripted.follows().len() == 2
+        });
+        // Held, but the file is not written for that alone.
+        assert_eq!(fixture.codex.matrix().sessions.0[0].offset, Offset(80));
+        assert_eq!(written(), Offset(0));
+        fixture
+            .followed
+            .send(events(vec![Event::PromptSubmitted], 120))
+            .unwrap();
+        eventually("working", || {
+            state_of(&fixture, "s1") == Some(State::Flowing(Flow::Working))
+        });
+        assert_eq!(written(), Offset(120));
     }
 
     #[test]

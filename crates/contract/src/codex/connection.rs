@@ -9,12 +9,19 @@
 //! its waiter, answers each ping, and drops every notification and every
 //! request the server makes. When the connection breaks, every waiter is
 //! told, and the next emission opens a new one.
+//!
+//! Each thread Codex loaded for a connection, started or resumed on it, is
+//! held by that connection until Codex lets it go. What a connection holds
+//! is kept with its breaking: the read end of a pipe whose write end the
+//! connection closes when it breaks, so a Follow of one of its threads can
+//! wait on it beside the rollout.
 
 use super::framing::{self, Received};
 use nexus::{Rejection, Unobserved};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::io::{PipeReader, PipeWriter};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -53,6 +60,18 @@ struct Pending {
 pub struct Connection {
     writer: Mutex<UnixStream>,
     pending: Mutex<Pending>,
+    /// The write end of the pipe that tells the connection broke, closed
+    /// when it breaks.
+    unbroken: Mutex<Option<PipeWriter>>,
+    /// The read end of that pipe: it hangs up when the connection breaks.
+    breaking: Arc<PipeReader>,
+}
+
+/// What tells, for each thread a connection holds, that the connection
+/// broke: by the thread's id.
+fn holding() -> MutexGuard<'static, HashMap<String, Arc<PipeReader>>> {
+    static HOLDING: OnceLock<Mutex<HashMap<String, Arc<PipeReader>>>> = OnceLock::new();
+    locked(HOLDING.get_or_init(Default::default))
 }
 
 /// What Codex answers a request with: its number, and its result or its
@@ -96,6 +115,42 @@ impl Connection {
         Self::to(server)?.call(method, params)
     }
 
+    /// A request that loads a thread, made on the connection to the Server:
+    /// where Codex answers it, the thread `loaded` reads from the answer is
+    /// held by that connection from now.
+    pub fn loading(
+        server: &str,
+        method: &str,
+        params: Value,
+        loaded: impl FnOnce(&Value) -> Option<String>,
+    ) -> Result<Value, Failure> {
+        let connection = Self::to(server)?;
+        let answer = connection.call(method, params)?;
+        if let Some(thread) = loaded(&answer) {
+            holding().insert(thread, Arc::clone(&connection.breaking));
+        }
+        Ok(answer)
+    }
+
+    /// A request that lets a thread go, made on the connection to the Server:
+    /// where Codex answers it, no connection holds the thread any more.
+    pub fn letting_go(
+        server: &str,
+        method: &str,
+        params: Value,
+        thread: &str,
+    ) -> Result<Value, Failure> {
+        let answer = Self::request(server, method, params)?;
+        holding().remove(thread);
+        Ok(answer)
+    }
+
+    /// What hangs up when the connection that holds the thread breaks, where
+    /// a connection holds it.
+    pub fn holding(thread: &str) -> Option<Arc<PipeReader>> {
+        holding().get(thread).cloned()
+    }
+
     fn opened(server: &str) -> Result<Arc<Self>, Failure> {
         let mut stream = UnixStream::connect(server).map_err(|_| Failure::unadmitted())?;
         framing::send(&mut stream, framing::upgrade_request().as_bytes())
@@ -104,6 +159,7 @@ impl Connection {
             return Err(Failure::unadmitted());
         }
         let reading = stream.try_clone().map_err(|_| Failure::unadmitted())?;
+        let (breaking, unbroken) = std::io::pipe().map_err(|_| Failure::unadmitted())?;
         let connection = Arc::new(Self {
             writer: Mutex::new(stream),
             pending: Mutex::new(Pending {
@@ -111,6 +167,8 @@ impl Connection {
                 last: 0,
                 broken: false,
             }),
+            unbroken: Mutex::new(Some(unbroken)),
+            breaking: Arc::new(breaking),
         });
         let reader = Arc::clone(&connection);
         std::thread::spawn(move || reader.read(reading));
@@ -185,6 +243,10 @@ impl Connection {
         for (_, waiter) in pending.waiting.drain() {
             let _ = waiter.send(Err(Failure::unanswered()));
         }
+        drop(pending);
+        // The threads it held are unloaded: whatever waits on its breaking
+        // is told.
+        locked(&self.unbroken).take();
     }
 
     /// One message read: an answer goes to its waiter; anything else is

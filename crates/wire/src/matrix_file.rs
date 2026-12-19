@@ -2,9 +2,11 @@
 //! Nexus, so the whole Matrix is one archive in the place's state directory:
 //! the translator's tool writes its configuration, and the Nexus reads it
 //! when it starts and rewrites it whole before each answer that changed it.
+//! How far each session's rollout was read is written with the next change
+//! of anything else.
 
 use capsule::signal::{Latest, Model, ModelId};
-use codex_harness::matrix::{Configuration, Resets, Sessions};
+use codex_harness::matrix::{Configuration, Kept, Resets, Sessions};
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -65,6 +67,35 @@ impl Matrix {
             .latest_vector
             .retain(|held| !Self::same_variant(&held.model, &latest.model));
         self.configuration.latest_vector.push(latest);
+    }
+
+    /// Whether it tells more than `written` does, beyond how far each
+    /// session's rollout was read: a Matrix that tells only that is not
+    /// written again, so a Follow whose rows changed nothing costs no write.
+    /// A Nexus that stops before the next change reads those rows again,
+    /// from the offset written, and they change nothing again.
+    pub fn changed_beyond_offsets(&self, written: &Matrix) -> bool {
+        self.configuration != written.configuration
+            || self.resets != written.resets
+            || self.sessions.0.len() != written.sessions.0.len()
+            || self
+                .sessions
+                .0
+                .iter()
+                .zip(&written.sessions.0)
+                .any(|(now, then)| {
+                    let Kept {
+                        observed,
+                        server,
+                        directory,
+                        offset: _,
+                        work_id_vector,
+                    } = now;
+                    observed != &then.observed
+                        || server != &then.server
+                        || directory != &then.directory
+                        || work_id_vector != &then.work_id_vector
+                })
     }
 
     /// Two models of one variant, whatever their efforts: the one place that
@@ -263,7 +294,6 @@ impl MatrixFile {
 mod tests {
     use super::*;
     use capsule::signal::{QuintupleEffort, SextupleEffort};
-    use codex_harness::matrix::Kept;
     use codex_harness::signal::{Observed, Presence, Server};
     use harness::{Offset, SessionId, State, Tokens, Transcripts, WorkId};
     use loom::{Aspect, Domain, Faculty, ThreadName};
@@ -339,6 +369,36 @@ mod tests {
             .join(format!("{}.next", crate::MATRIX_FILE_NAME))
             .exists());
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_matrix_that_moved_only_its_offsets_is_not_changed_beyond_them() {
+        let mut written = matrix(every());
+        written.sessions.0.push(kept());
+        let mut held = written.clone();
+        held.sessions.0[0].offset = Offset(4096);
+        assert!(!held.changed_beyond_offsets(&written));
+        let mut worked = held.clone();
+        worked.sessions.0[0]
+            .work_id_vector
+            .push(WorkId("b2".into()));
+        assert!(worked.changed_beyond_offsets(&written));
+        let mut counted = held.clone();
+        counted.sessions.0[0].observed.tokens = Tokens(60_000);
+        assert!(counted.changed_beyond_offsets(&written));
+        let mut flowing = held.clone();
+        flowing.sessions.0[0].observed.state = State::Flowing(harness::Flow::Working);
+        assert!(flowing.changed_beyond_offsets(&written));
+        let mut down = held.clone();
+        down.sessions.0[0].observed.presence = Presence::Down;
+        assert!(down.changed_beyond_offsets(&written));
+        let mut waiting = held.clone();
+        waiting.resets.0.push(SessionId("other".into()));
+        assert!(waiting.changed_beyond_offsets(&written));
+        let mut configured = held.clone();
+        configured.configuration.server = Server("/example/run/other.sock".into());
+        assert!(configured.changed_beyond_offsets(&written));
+        assert!(matrix(every()).changed_beyond_offsets(&written));
     }
 
     #[test]

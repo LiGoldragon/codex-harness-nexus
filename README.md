@@ -1,6 +1,6 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.1.0: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.1.1: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
 Notion codex-harness-nexus 1.2.0, which follows the Capsule's Latest as
@@ -77,7 +77,7 @@ Unlaunchable
 | `crates/wire` | the Nexus's name and sockets, and the Matrix and the file it is kept in |
 | `crates/daemon` | `codex-harness-nexus`: the Matrix behind a mutex, answered over the two sockets, a loop per session that is up, every effect an emission |
 | `crates/translator` | `CodexHarnessTranslator` and the bins `codex-harness`, `codex-harness-meta`, `codex-harness-translator`, `codex-harness-pair`, `codex-harness-place` and `codex-harness-configuration` |
-| (dependencies) | `harness`: harness-nexus-library 1.0.0; `capsule`, `loom` and `message`: the Capsule's contract and its stand-ins, git dependencies on capsule-nexus 1.2.0 (`82094365`, branch notion-capsule) |
+| (dependencies) | `harness`: harness-nexus-library 1.0.2 (`1baa0d9`); `capsule`, `loom` and `message`: the Capsule's contract and its stand-ins, git dependencies on capsule-nexus 1.2.3 (`7710542`, branch notion-capsule) |
 
 The Nexus makes no string and works on none, and holds no serde, no JSON, no
 socket to Codex and no rollout: it links the contract without `codex`.

@@ -1,9 +1,13 @@
-# Codex Harness Nexus 1.1.0
+# Codex Harness Nexus 1.1.1
 
 From Notion codex-harness-nexus 1.2.0 (with harness-nexus 1.2.0, translator
 0.2.0 and capsule-nexus 1.5.0). 1.0.0 was drawn whole from 1.1.0 of the
 Notion, a new version line; 1.1.0 changes its Latest, its Matrix file and one
-answer, and keeps the rest.
+answer, and keeps the rest. 1.1.1 is a revision on the audit of tranche 2,
+toward Notion codex-harness-nexus 1.3.0 and harness-nexus 1.3.0: the strict
+state transitions, a broken connection told as its sessions going Down, a
+List that survives a lost Server, resets decided under one lock, the Matrix
+written only on change, and a rollout found once.
 
 ## One Nexus, one translator
 
@@ -31,10 +35,12 @@ three carry the same `Server`. The meaning is the Notion's; the digest is not.
 
 The imports are the Notion's: `Unobserved` from nexus; `SessionId State
 Tokens Failure Transcripts Offset WorkId Event` from harness-nexus-library
-1.0.0; `Model Directory Latest ModelId` from the Capsule's contract;
+1.0.2 (`1baa0d9`), whose `State::after` follows the diagram of harness-nexus
+1.3.0 strictly and whose `State::down` rests a session whose harness went
+down; `Model Directory Latest ModelId` from the Capsule's contract;
 `ThreadName` from the Capsule repository's `loom`; `Message` from its
-`message`. The three are git dependencies on capsule-nexus 1.2.0
-(`82094365`).
+`message`. The three are git dependencies on capsule-nexus 1.2.3
+(`7710542`).
 
 ## The Latest
 
@@ -46,9 +52,8 @@ model's variant alone, its effort never (`Matrix::model_id`, in
 its variant whatever the effort either is written at, the others retained
 and the new one pushed (`Matrix::with_latest`); the configuration tool and
 the upgrade fold their Latests through the same, the last written standing.
-The Capsule's own `Configuration::model_id` and `with_latest` are on the
-Capsule's own Configuration, which is another type, so the one lookup is
-written here, once.
+The Capsule's own lookup is on its `Latests`, a type this Matrix does not
+hold (its Ethos keeps `⟦ Latest ⟧`), so the one lookup is written here, once.
 
 A model with no Latest is not launched: `Start`, `Resume` and `HarnessReset`
 answer `Unlaunchable` before any emission and change nothing, the Matrix
@@ -67,10 +72,16 @@ Latests, one for a variant of `Model` at most), the `Sessions` (each `Kept`: its
 `Server` it was started on, its `Directory`, the `Offset` read of its
 rollout, its work in flight) and the `Resets` waiting for a session's next
 Rested. A session outlives a restart of the Nexus. The file is written whole,
-beside and then renamed, before each answer that changed the Matrix, and
-after each Follow applied. A file that cannot be written is reported on
-standard error and the Nexus goes on with the Matrix it holds: the meta
-signal has no `Unconfigured` to say so with.
+beside and then renamed, before each answer, and after each Follow applied,
+only where the Matrix tells more than the file beyond the offsets
+(`Matrix::changed_beyond_offsets`: the configuration, the sessions, each one's
+state, tokens, presence, Server, directory and work in flight, the resets).
+A Follow whose rows changed nothing costs no write; its offset is written
+with the next change of anything else, and a Nexus that stops before then
+reads those rows again from the offset written, where they change nothing
+again. A file that cannot be written is reported on standard error and the
+Nexus goes on with the Matrix it holds: the meta signal has no
+`Unconfigured` to say so with.
 
 The Nexus starts from the Matrix file it finds, whatever Latests it holds
 (`codex-harness-configuration` writes it, keeping the sessions of a file that
@@ -99,9 +110,9 @@ the two are told apart by trial and not by a marker in the file.
 | `Adopt` | the session's Follow, from offset 0 | joins: Dry, Down, on the Server configured now | `Adopted` |
 | `Stop` | `ThreadUnload` | Down; its state rests (`State::down`); no Follow | `Stopped`; `Refused.n` |
 | `Resume` | `ThreadResume`; then Follow from the offset kept | Up | `Resumed`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
-| `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now | its id joins `Resets` until its next Rested; Down: nothing | `Reset`; `Refused.n` if the reset at once is refused; `Unlaunchable`, with no emission and nothing kept, where its model has no Latest |
+| `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now | its id joins `Resets` until its next Rested; Down: nothing; Down where the unload is done and the resume fails | `Reset`, when the reset is done or kept; `Refused.n` (or `Unobserved`) if the reset at once fails; `Unlaunchable`, with no emission and nothing kept, where its model has no Latest |
 | `End` | `ThreadArchive` | leaves; a last `Changed` tells it `Ended` | `Ended`; `Refused.n` |
-| `List` | `LoadedList`, to each Server a session is kept on | Up where Codex lists it loaded, Down where not | `Listed`; `Refused.n` |
+| `List` | `LoadedList`, to each Server a session is kept on | Up where Codex lists it loaded, Down where not; a Server that cannot be listed (refusing, or not reached) is reported and lists nothing, so its sessions are Down | `Listed` |
 | `Subscribe` | none | none | `Subscribed`, then `Changed` |
 | `Send` | `TurnStart` | none | `Sent`; `Down` where its harness is down |
 | `Interrupt` | `TurnInterrupt` | none | `Interrupted`; `Down` where its harness is down |
@@ -131,14 +142,28 @@ flowchart TB
 A session's loop is a thread of its own, holding one Follow outstanding. Each
 loop has an epoch; a Stop, an End, a Resume, or a List that finds the harness
 gone makes it stale, and a Follow that answers late is dropped unread, to be
-read again from the offset kept. A Follow that is `Unfollowed`, or
-unobserved, ends the loop (reported on standard error), and a `List` that
-finds the session Up sets it going again. An adopted session, Down, is
-followed once from offset 0, its state read, and then rested (`State::down`).
+read again from the offset kept.
 
-A `HarnessReset` that waits is done by the loop that applies the event
-bringing the session to Rested: it emits `ThreadUnload` and `ThreadResume`,
-and the loop goes on.
+A Follow that goes unanswered while its loop is current tells that the
+connection holding the session's thread broke, or that the translator is
+gone (either way Codex unloaded the thread): the session is Down, its state
+rests (`State::down`), the Matrix is kept and the change published at once,
+with no List; a `Send` or an `Interrupt` then answers `Down`. A Follow that
+is `Unfollowed`, or unobserved in any other way, ends the loop (reported on
+standard error), and a `List` that finds the session Up sets it going again.
+An adopted session, Down, is followed once from offset 0, its state read,
+and then rested.
+
+A `HarnessReset` is decided under one hold of the Matrix: its session's
+presence and state are read, and it is either done at once (Rested or Dry)
+or its id pushed onto `Resets`, so a Follow that brings the session to
+Rested in between cannot leave it waiting a turn more. A reset that waits is
+done by the loop that applies the event bringing the session to Rested: it
+emits `ThreadUnload` and `ThreadResume`, and the loop goes on. A reset due
+whose model has no Latest by then is dropped from `Resets`, reported on
+standard error, and the session's `Changed` published. A reset, at once or
+due, whose `ThreadUnload` is done and whose `ThreadResume` fails or goes
+unobserved leaves the session Down, kept and published by its `Changed`.
 
 ## Subscribing
 
@@ -162,6 +187,15 @@ its waiter by id, answers each ping, and drops each notification and each
 request of the server's. If the connection breaks, the waiters are told
 (`Unanswered`) and the next emission reconnects.
 
+A thread a connection started or resumed is held by it until Codex lets it
+go (`thread/unsubscribe`, `thread/archive`). Each connection has a pipe whose
+write end it closes when it breaks, and the read end is kept for every thread
+it holds (`Connection::holding`). When the connection breaks, Codex unloads
+those threads, and each one's Follow, waiting on that pipe, ends with no
+outcome, `Unanswered`, as an emission whose call may have been made does
+(the shared serving answers it nothing): the Nexus hears it as its session
+going Down.
+
 | Emission | Codex's method | Parameters |
 |---|---|---|
 | `ThreadStart` | `thread/start` | `model` (the id of the Latest of the model's variant), `cwd`, `config.model_reasoning_effort` (the model's effort word); answers `thread.id` |
@@ -178,8 +212,10 @@ request of the server's. If the connection breaks, the waiters are told
 The effort is not a field of `thread/start` or `thread/resume` in Codex's
 protocol; it is the configuration `model_reasoning_effort`, which the
 app-server reads from each request's `config` (checked against a private
-app-server: the thread answers `reasoningEffort: xhigh`). The words are `low`,
-`medium`, `high`, `xhigh`, `max`, `ultra`.
+app-server: the thread answers `reasoningEffort: xhigh`). The key and the
+words (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`) are the Capsule's
+(`capsule::effort::CODEX_EFFORT_CONFIGURATION_KEY`, `Model::effort_word`),
+written there alone.
 
 How a call ends: Codex answers, the emission's own outcome; Codex refuses with
 a JSON-RPC error, `Un…` with its code and no other number (`Unredeemed.0` and
@@ -189,10 +225,21 @@ the Server cannot be reached or does not take the upgrade, no outcome,
 or the answer cannot be read, no outcome, `Unanswered`.
 
 `Follow` finds the rollout under the transcripts as
-`YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl`, waiting on the kernel
-(inotify) for the file or its directories to be created; waits until it is
-longer than the offset by a whole line; reads to the last newline; reads each
-line into a row type of the translator's own, by `payload.type`:
+`YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl`, one way: the transcripts
+are walked for the file whose name ends in the thread's id. Once found, its
+path is remembered, by the transcripts and the session, for the translator's
+life, and no later Follow of the session walks the tree again: it watches
+that file alone (inotify, `MODIFY`). While it is not found, the Follow
+watches only what it can be created in, the transcripts and their newest
+year, month and day (`CREATE`, `MOVED_TO`), or the nearest directory above
+the transcripts while they do not exist, and looks again after each wake. A
+remembered rollout that can no longer be read is forgotten, to be found
+again. The Follow waits until the rollout is longer than the offset by a
+whole line; reads to the last newline; reads each line into a row type of
+the translator's own, by `payload.type`. Each wait is a `poll` of the
+inotify descriptor beside the read end of the pipe of the connection holding
+the thread, where one holds it. What the rollout holds already is read
+though that connection broke.
 
 | Row | Event |
 |---|---|
@@ -220,5 +267,13 @@ pushes the new one.
   no connection of this Nexus answers (a request of the server's is dropped).
 - No timeout bounds a request to Codex: a server that never answers holds the
   emission's thread until the connection breaks.
-- A Follow that waits for a rollout that never comes holds a translator thread
-  and the Nexus's loop until a row or the connection ends it.
+- A session kept Up when the pair last ended is followed again when it
+  starts, though the translator that held its thread is gone: it is Down
+  only once a List finds it so.
+- A Follow of a session whose harness was taken down by `Stop` or `End`, or
+  of an adopted id whose rollout never comes, waits in the translator, its
+  Nexus thread with it, until the rollout grows or the connection that held
+  the thread breaks. A Follow time, in 1.2.0, gives it an end.
+- A rollout created in a directory older than the newest day is not seen
+  until the Follow is emitted again: Codex creates a rollout under the day it
+  is begun.

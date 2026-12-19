@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The live proof of the Codex Harness Nexus 1.1.0, on a Codex app-server of its own.
+# The live proof of the Codex Harness Nexus 1.1.1, on a Codex app-server of its own.
 #
 #   proof/live-codex.sh <bin-dir> [<directory>]
 #

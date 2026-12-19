@@ -12,64 +12,27 @@ use crate::emission::{
     TurnStart_Data,
 };
 use crate::signal::{Minutes, Percent, Quota, Resets, ResetsAt, Window};
-use capsule::signal::{Model, QuintupleEffort, SextupleEffort};
+use capsule::effort::CODEX_EFFORT_CONFIGURATION_KEY;
+use capsule::signal::Model;
 use harness::SessionId;
 use nexus::Unobserved;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use shared_translator::encode;
+use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicU64, Ordering};
 use translator_contract::Emittable;
 
-/// An effort, as the word Codex calls it by.
-trait Worded {
-    fn word(&self) -> &'static str;
-}
-
-impl Worded for QuintupleEffort {
-    fn word(&self) -> &'static str {
-        match self {
-            QuintupleEffort::Low => "low",
-            QuintupleEffort::Medium => "medium",
-            QuintupleEffort::High => "high",
-            QuintupleEffort::ExtraHigh => "xhigh",
-            QuintupleEffort::Max => "max",
-        }
-    }
-}
-
-impl Worded for SextupleEffort {
-    fn word(&self) -> &'static str {
-        match self {
-            SextupleEffort::Low => "low",
-            SextupleEffort::Medium => "medium",
-            SextupleEffort::High => "high",
-            SextupleEffort::ExtraHigh => "xhigh",
-            SextupleEffort::Max => "max",
-            SextupleEffort::Ultra => "ultra",
-        }
-    }
-}
-
-/// The effort a model carries, as the word Codex takes it by.
-fn effort_word(model: &Model) -> &'static str {
-    match model {
-        Model::Fable(effort)
-        | Model::Opus(effort)
-        | Model::Sonnet(effort)
-        | Model::Haiku(effort)
-        | Model::Luna(effort) => effort.word(),
-        Model::Astra(effort) | Model::Sol(effort) | Model::Terra(effort) => effort.word(),
-    }
-}
-
 /// What a thread is begun or brought up with: its model, and its effort as
-/// the configuration Codex reads it from.
+/// the configuration Codex reads it from. The effort's word and the key Codex
+/// reads it under are the Capsule's, written there alone.
 fn model_settings(model: &Model, model_id: &str) -> (Value, Value) {
-    (
-        json!(model_id),
-        json!({ "model_reasoning_effort": effort_word(model) }),
-    )
+    let mut config = serde_json::Map::new();
+    config.insert(
+        CODEX_EFFORT_CONFIGURATION_KEY.to_owned(),
+        json!(model.effort_word()),
+    );
+    (json!(model_id), Value::Object(config))
 }
 
 /// The outcome of a request Codex may have refused: its own, read from the
@@ -212,11 +175,16 @@ fn idempotency_key() -> String {
     )
 }
 
+/// The thread the answer of Codex to `thread/start` names.
+fn started_thread(value: &Value) -> Option<String> {
+    StartedThread::deserialize(value)
+        .ok()
+        .map(|started| started.thread.id)
+}
+
 /// What the answer of Codex to `thread/start` is read as.
 fn started(value: Value) -> Option<Starting_Data> {
-    serde_json::from_value::<StartedThread>(value)
-        .ok()
-        .map(|started| Starting_Data::Started(SessionId(started.thread.id)))
+    started_thread(&value).map(|thread| Starting_Data::Started(SessionId(thread)))
 }
 
 impl Emittable for ThreadStart_Data {
@@ -225,10 +193,11 @@ impl Emittable for ThreadStart_Data {
     fn emit(&self) -> Result<Starting_Data, Unobserved> {
         let (model, config) = model_settings(&self.model, &self.model_id.0);
         ended(
-            Connection::request(
+            Connection::loading(
                 &self.server.0,
                 "thread/start",
                 json!({ "model": model, "cwd": self.directory.0, "config": config }),
+                started_thread,
             ),
             started,
             Starting_Data::Unstarted,
@@ -241,10 +210,11 @@ impl Emittable for ThreadUnload_Data {
 
     fn emit(&self) -> Result<Stopping_Data, Unobserved> {
         ended(
-            Connection::request(
+            Connection::letting_go(
                 &self.server.0,
                 "thread/unsubscribe",
                 json!({ "threadId": self.session_id.0 }),
+                &self.session_id.0,
             ),
             done(Stopping_Data::Stopped),
             Stopping_Data::Unstopped,
@@ -258,10 +228,11 @@ impl Emittable for ThreadResume_Data {
     fn emit(&self) -> Result<Resuming_Data, Unobserved> {
         let (model, config) = model_settings(&self.model, &self.model_id.0);
         ended(
-            Connection::request(
+            Connection::loading(
                 &self.server.0,
                 "thread/resume",
                 json!({ "threadId": self.session_id.0, "model": model, "config": config }),
+                |_| Some(self.session_id.0.clone()),
             ),
             done(Resuming_Data::Resumed),
             Resuming_Data::Unresumed,
@@ -274,10 +245,11 @@ impl Emittable for ThreadArchive_Data {
 
     fn emit(&self) -> Result<Ending_Data, Unobserved> {
         ended(
-            Connection::request(
+            Connection::letting_go(
                 &self.server.0,
                 "thread/archive",
                 json!({ "threadId": self.session_id.0 }),
+                &self.session_id.0,
             ),
             done(Ending_Data::Ended),
             Ending_Data::Unended,
@@ -437,18 +409,27 @@ impl Emittable for Follow_Data {
 
     /// The rollout's rows after the offset, as events. A rollout that cannot
     /// be read is `Unfollowed` with the operating system's error number.
+    /// While it waits, the Follow waits as well on the breaking of the
+    /// connection that holds the session's thread: where that connection
+    /// breaks, Codex unloaded the thread, and the Follow ends with no
+    /// outcome, `Unanswered`, which the Nexus reads as its harness gone down.
     fn emit(&self) -> Result<Following_Data, Unobserved> {
-        Ok(
-            match rollout::follow(&self.transcripts.0, &self.session_id.0, self.offset) {
-                Ok(followed) => Following_Data::Followed(Following_Data_Followed_Data {
-                    event_vector: followed.events,
-                    offset: followed.offset,
-                }),
-                Err(error) => {
-                    Following_Data::Unfollowed(i64::from(error.raw_os_error().unwrap_or(0)))
-                }
-            },
-        )
+        let breaking = Connection::holding(&self.session_id.0);
+        match rollout::follow(
+            &self.transcripts.0,
+            &self.session_id.0,
+            self.offset,
+            breaking.as_ref().map(|breaking| breaking.as_fd()),
+        ) {
+            Ok(Some(followed)) => Ok(Following_Data::Followed(Following_Data_Followed_Data {
+                event_vector: followed.events,
+                offset: followed.offset,
+            })),
+            Ok(None) => Err(Unobserved::Unanswered),
+            Err(error) => Ok(Following_Data::Unfollowed(i64::from(
+                error.raw_os_error().unwrap_or(0),
+            ))),
+        }
     }
 }
 
