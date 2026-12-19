@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The live proof of the Codex Harness Nexus 1.1.1, on a Codex app-server of its own.
+# The live proof of the Codex Harness Nexus 1.2.0, on a Codex app-server of its own.
 #
 #   proof/live-codex.sh <bin-dir> [<directory>]
 #
@@ -16,6 +16,14 @@
 # a Codex home, its auth.json alone is copied into the private home (removed
 # with it on exit), so the model answers and the quota is read; nothing of
 # that home is changed.
+# The configuration tool writes the first Matrix file with every value: the
+# Server's socket and how long a call to it may take (CODEX_CALL_MILLISECONDS,
+# 60000 when not given), the transcripts, the Latests, and how long a Follow
+# waits for its rollout to grow (CODEX_FOLLOW_MILLISECONDS, 5000 when not
+# given); a second run of the tool on the same file is refused. Both times
+# are configured again on meta, the Follow time at half of it, and a Follow
+# that passes it with no growth answers Quiet and is emitted again while its
+# session's harness is up.
 # The configuration holds a Latest for every model but Luna: a Start of Luna
 # is answered Unlaunchable, and keeps nothing. Astra's Latest is written at
 # Low, then replaced by a Configure.Latest written at Medium; the thread, started
@@ -75,8 +83,15 @@ done
 [[ -S $socket ]] || { cat "$base/server.log" >&2; exit 1; }
 
 transcripts=$CODEX_HOME/sessions
-"$bin/codex-harness-configuration" "$state_place/codex-harness-matrix.signal" \
-  "{ $socket $transcripts [ { Fable.Low claude-fable-5-2 } { Opus.Low claude-opus-5-5 } { Sonnet.Low claude-sonnet-5-5 } { Haiku.Low claude-haiku-5-5 } { Astra.Low gpt-5.5 } { Sol.Low gpt-5.5 } { Terra.Low gpt-5.5 } ] }"
+call_milliseconds=${CODEX_CALL_MILLISECONDS:-60000}
+follow_milliseconds=${CODEX_FOLLOW_MILLISECONDS:-5000}
+configuration="{ { $socket $call_milliseconds } $transcripts [ { Fable.Low claude-fable-5-2 } { Opus.Low claude-opus-5-5 } { Sonnet.Low claude-sonnet-5-5 } { Haiku.Low claude-haiku-5-5 } { Astra.Low gpt-5.5 } { Sol.Low gpt-5.5 } { Terra.Low gpt-5.5 } ] $follow_milliseconds }"
+"$bin/codex-harness-configuration" "$state_place/codex-harness-matrix.signal" "$configuration"
+# Only the Nexus writes over its Matrix file: a second first configuration is refused.
+if "$bin/codex-harness-configuration" "$state_place/codex-harness-matrix.signal" "$configuration" 2>/dev/null; then
+  echo "the configuration tool wrote over a Matrix file" >&2; exit 1
+fi
+say "codex-harness-configuration refuses a place that has its Matrix file"
 place="{ $place_name $runtime_place $state_place }"
 "$bin/codex-harness-pair" "$place" "$bin/codex-harness-nexus" "$bin/codex-harness-translator" \
   70000 8388608 25 1048576 64 >"$base/pair.log" 2>&1 &
@@ -88,8 +103,9 @@ for _ in $(seq 1 200); do
 done
 [[ -S $runtime_place/codex-harness.sock ]] || { cat "$base/pair.log" >&2; exit 1; }
 
-ask codex-harness-meta "Configure.Server.$socket"
+ask codex-harness-meta "Configure.Server.{ $socket $call_milliseconds }"
 ask codex-harness-meta "Configure.Transcripts.$transcripts"
+ask codex-harness-meta "Configure.FollowTime.$((follow_milliseconds / 2))"
 astra_id=${CODEX_ASTRA_ID:-gpt-6.3-astra}
 ask codex-harness-meta "Configure.Latest.{ Astra.Medium $astra_id }"
 
@@ -127,6 +143,9 @@ ask codex-harness "Interrupt.$session"
 ask codex-harness "HarnessReset.$session"
 ask codex-harness "Stop.$session"
 ask codex-harness "Send.{ $session Notice.«Still there?» }"
+# A harness that is down is reset at once: nothing is done.
+ask codex-harness "HarnessReset.$session"
+[[ $reply == Reset ]] || { echo "the HarnessReset of a session whose harness is down was not Reset" >&2; exit 1; }
 ask codex-harness "Resume.$session"
 ask codex-harness List
 ask codex-harness Meter
@@ -135,3 +154,4 @@ ask codex-harness List
 sleep 1
 say "Subscribe saw:"
 sed 's/^/  /' "$base/subscribe.log"
+[[ $(grep -c '^Subscribed' "$base/subscribe.log") -eq 1 ]] || { echo "Subscribed was told more than once" >&2; exit 1; }

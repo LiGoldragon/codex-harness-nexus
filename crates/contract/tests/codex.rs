@@ -2,7 +2,7 @@
 //! server on a Unix socket of a temporary directory, which answers from a
 //! script and keeps what it was asked. No live Codex.
 
-use capsule::signal::{Directory, Model, ModelId, QuintupleEffort, SextupleEffort};
+use capsule::signal::{Directory, Milliseconds, Model, ModelId, QuintupleEffort, SextupleEffort};
 use codex_harness::codex::framing::{self, Received};
 use codex_harness::emission::{
     Emission, Ending_Data, Follow_Data, Following_Data, Interrupting_Data, Listing_Data,
@@ -11,7 +11,7 @@ use codex_harness::emission::{
     ThreadArchive_Data, ThreadResume_Data, ThreadStart_Data, ThreadUnload_Data, TurnInterrupt_Data,
     TurnStart_Data,
 };
-use codex_harness::signal::{Minutes, Percent, Quota, Resets, ResetsAt, Server, Window};
+use codex_harness::signal::{Credits, Minutes, Percent, Quota, ResetsAt, Server, Socket, Window};
 use harness::{Event, Offset, SessionId, Tokens, Transcripts};
 use nexus::{Rejection, Unobserved};
 use serde_json::{json, Value};
@@ -24,14 +24,20 @@ use translator_contract::Emittable;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+/// How long a call may take, and a Follow wait, where a test does not say:
+/// longer than any answer the tests wait for.
+const TIME: Milliseconds = Milliseconds(10_000);
+
 type Answer = Box<dyn Fn(&str, &Value) -> Result<Value, i64> + Send + Sync>;
 
 /// A fake app-server: every connection is upgraded, each request answered by
-/// `answer`, and a notification sent before each answer, which the client
-/// must drop.
+/// `answer`, and a notification and a request of the server's sent before
+/// each answer: the client must drop the one and decline the other.
 struct FakeServer {
     directory: PathBuf,
     asked: Arc<Mutex<Vec<(String, Value)>>>,
+    /// What the client answered the server's requests with.
+    declined: Arc<Mutex<Vec<Value>>>,
     connections: Arc<AtomicU64>,
 }
 
@@ -48,35 +54,49 @@ impl FakeServer {
         std::fs::create_dir_all(&directory).expect("directory");
         let listener = UnixListener::bind(directory.join("codex.sock")).expect("socket");
         let asked = Arc::new(Mutex::new(Vec::new()));
+        let declined = Arc::new(Mutex::new(Vec::new()));
         let connections = Arc::new(AtomicU64::new(0));
         let answer = Arc::new(answer);
         {
             let asked = Arc::clone(&asked);
+            let declined = Arc::clone(&declined);
             let connections = Arc::clone(&connections);
             std::thread::spawn(move || {
                 for stream in listener.incoming() {
                     let Ok(stream) = stream else { return };
                     connections.fetch_add(1, Ordering::Relaxed);
-                    let asked = Arc::clone(&asked);
+                    let heard = Heard {
+                        asked: Arc::clone(&asked),
+                        declined: Arc::clone(&declined),
+                    };
                     let answer = Arc::clone(&answer);
-                    std::thread::spawn(move || serve(stream, asked, answer, lifetime));
+                    std::thread::spawn(move || serve(stream, heard, answer, lifetime));
                 }
             });
         }
         Self {
             directory,
             asked,
+            declined,
             connections,
         }
     }
 
     fn server(&self) -> Server {
-        Server(
-            self.directory
-                .join("codex.sock")
-                .to_string_lossy()
-                .into_owned(),
-        )
+        self.server_within(TIME)
+    }
+
+    /// The server, called within the time given.
+    fn server_within(&self, milliseconds: Milliseconds) -> Server {
+        Server {
+            socket: Socket(
+                self.directory
+                    .join("codex.sock")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            milliseconds,
+        }
     }
 
     /// The requests made, without the handshake's.
@@ -97,12 +117,13 @@ impl Drop for FakeServer {
     }
 }
 
-fn serve(
-    mut stream: UnixStream,
+/// What a fake server's connection keeps of what the client sent.
+struct Heard {
     asked: Arc<Mutex<Vec<(String, Value)>>>,
-    answer: Arc<Answer>,
-    lifetime: Option<usize>,
-) {
+    declined: Arc<Mutex<Vec<Value>>>,
+}
+
+fn serve(mut stream: UnixStream, heard: Heard, answer: Arc<Answer>, lifetime: Option<usize>) {
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -120,9 +141,17 @@ fn serve(
     let mut answered = 0;
     while let Ok(Received::Text(text)) = framing::receive(&mut stream) {
         let message: Value = serde_json::from_str(&text).expect("json");
-        let method = message["method"].as_str().expect("method").to_owned();
+        // The client's answer to a request of the server's.
+        let Some(method) = message["method"].as_str().map(str::to_owned) else {
+            heard.declined.lock().unwrap().push(message);
+            continue;
+        };
         let params = message.get("params").cloned().unwrap_or(Value::Null);
-        asked.lock().unwrap().push((method.clone(), params.clone()));
+        heard
+            .asked
+            .lock()
+            .unwrap()
+            .push((method.clone(), params.clone()));
         let Some(id) = message.get("id") else {
             continue;
         };
@@ -132,10 +161,10 @@ fn serve(
             answer(&method, &params)
         };
         // A notification, and a request of the server's whose id the client
-        // must not take for an answer.
+        // must not take for an answer, and must decline.
         let notification = json!({ "method": "thread/started", "params": {} });
-        let request =
-            json!({ "id": id, "method": "item/commandExecution/requestApproval", "params": {} });
+        let request = json!({ "id": id, "method": "item/commandExecution/requestApproval",
+                              "params": { "threadId": "019b2f6e", "turnId": "t", "itemId": "i" } });
         let reply = match reply {
             Ok(result) => json!({ "id": id, "result": result }),
             Err(code) => json!({ "id": id, "error": { "code": code, "message": "refused" } }),
@@ -212,7 +241,8 @@ fn a_thread_starts_with_its_model_its_effort_and_its_directory() {
         vec![(
             "thread/start".to_owned(),
             json!({ "model": "gpt-6.4-astra", "cwd": "/home/li/primary",
-                    "config": { "model_reasoning_effort": "xhigh" } })
+                    "config": { "model_reasoning_effort": "xhigh" },
+                    "approvalPolicy": "never" })
         )]
     );
 }
@@ -290,6 +320,7 @@ fn a_thread_is_resumed_unloaded_and_archived_by_its_id() {
     );
     assert_eq!(requests[0].1["threadId"], "abc");
     assert_eq!(requests[0].1["model"], "gpt-6.4-astra");
+    assert_eq!(requests[0].1["approvalPolicy"], "never");
     assert_eq!(requests[1].1, json!({ "threadId": "abc" }));
     assert_eq!(requests[2].1, json!({ "threadId": "abc" }));
 }
@@ -397,7 +428,7 @@ fn the_rate_limits_are_read_as_a_quota() {
                     resets_at: ResetsAt(1798156800)
                 },
             ],
-            resets: Resets(2),
+            credits: Credits(2),
         }))
     );
     // The request carries no params at all.
@@ -427,15 +458,21 @@ fn a_reset_is_consumed_under_a_key_of_its_own_each_time() {
 }
 
 #[test]
-fn a_reset_that_was_none_to_spend_is_not_redeemed() {
-    let fake = FakeServer::new(Box::new(|_, _| Ok(json!({ "outcome": "noCredit" }))), None);
-    assert_eq!(
-        ResetConsume_Data {
-            server: fake.server()
-        }
-        .emit(),
-        Ok(Redeeming_Data::Unredeemed(0))
-    );
+fn a_reset_that_was_none_to_spend_is_unredeemable() {
+    for outcome in ["noCredit", "nothingToReset"] {
+        let fake = FakeServer::new(
+            Box::new(move |_, _| Ok(json!({ "outcome": outcome }))),
+            None,
+        );
+        assert_eq!(
+            ResetConsume_Data {
+                server: fake.server()
+            }
+            .emit(),
+            Ok(Redeeming_Data::Unredeemable),
+            "{outcome}"
+        );
+    }
 }
 
 #[test]
@@ -485,7 +522,10 @@ fn a_refusal_is_the_emissions_own_outcome_with_codexs_code() {
 #[test]
 fn a_server_that_cannot_be_reached_is_unadmitted() {
     let directory = std::env::temp_dir().join(format!("codex-nobody-{}", std::process::id()));
-    let server = Server(directory.join("codex.sock").to_string_lossy().into_owned());
+    let server = Server {
+        socket: Socket(directory.join("codex.sock").to_string_lossy().into_owned()),
+        milliseconds: TIME,
+    };
     assert_eq!(
         RateLimitsRead_Data { server }.emit(),
         Err(Unobserved::Rejected(Rejection::Unadmitted))
@@ -566,6 +606,7 @@ fn a_follow_reads_the_rollout_of_its_session_into_events() {
         transcripts: Transcripts(directory.to_string_lossy().into_owned()),
         session_id: session("019b2f6e"),
         offset: Offset(offset),
+        milliseconds: TIME,
     };
     let Ok(Following_Data::Followed(followed)) = follow(0).emit() else {
         panic!("a follow");
@@ -629,8 +670,114 @@ fn a_follow_of_a_thread_whose_connection_broke_ends_unanswered() {
         transcripts,
         session_id: session("held-then-broken"),
         offset: Offset(0),
+        milliseconds: TIME,
     }
     .emit();
     assert_eq!(followed, Err(Unobserved::Unanswered));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn a_follow_whose_time_passes_with_no_growth_is_quiet() {
+    let (directory, transcripts) = empty_transcripts("quiet");
+    let followed = Follow_Data {
+        transcripts,
+        session_id: session("never-written"),
+        offset: Offset(0),
+        milliseconds: Milliseconds(200),
+    }
+    .emit();
+    assert_eq!(followed, Ok(Following_Data::Quiet));
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn every_request_of_the_servers_is_declined_at_once() {
+    let fake = codex();
+    assert_eq!(
+        RateLimitsRead_Data {
+            server: fake.server()
+        }
+        .emit()
+        .map(|metered| matches!(metered, Metering_Data::Metered(_))),
+        Ok(true)
+    );
+    // The server asked once before each of its two answers, the handshake's
+    // and the call's; each was declined with an error, under its own id.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while fake.declined.lock().unwrap().len() < 2 && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let declined = fake.declined.lock().unwrap().clone();
+    assert_eq!(declined.len(), 2, "{declined:?}");
+    for answer in &declined {
+        assert!(answer["id"].is_u64(), "{answer}");
+        assert!(answer["error"]["code"].is_i64(), "{answer}");
+        assert!(answer.get("result").is_none(), "{answer}");
+    }
+}
+
+#[test]
+fn a_call_that_outlasts_the_servers_time_is_unanswered() {
+    let fake = FakeServer::new(
+        Box::new(|method, _| {
+            if method == "account/rateLimits/read" {
+                std::thread::sleep(std::time::Duration::from_millis(1_500));
+            }
+            Ok(json!({}))
+        }),
+        None,
+    );
+    let began = std::time::Instant::now();
+    assert_eq!(
+        RateLimitsRead_Data {
+            server: fake.server_within(Milliseconds(300)),
+        }
+        .emit(),
+        Err(Unobserved::Unanswered)
+    );
+    assert!(began.elapsed() < std::time::Duration::from_millis(1_500));
+}
+
+#[test]
+fn a_socket_that_hangs_holds_no_call_to_another_back() {
+    // A socket that takes the connection and never answers its upgrade.
+    let directory = std::env::temp_dir().join(format!(
+        "codex-hung-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("directory");
+    let path = directory.join("codex.sock");
+    let listener = UnixListener::bind(&path).expect("socket");
+    let held = std::thread::spawn(move || {
+        let accepted: Vec<UnixStream> = listener.incoming().take(1).flatten().collect();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        drop(accepted);
+    });
+    let hung = Server {
+        socket: Socket(path.to_string_lossy().into_owned()),
+        milliseconds: Milliseconds(2_000),
+    };
+    let waiting = std::thread::spawn(move || RateLimitsRead_Data { server: hung }.emit());
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    // Meanwhile another socket is called and answered at once.
+    let fake = codex();
+    let began = std::time::Instant::now();
+    assert!(matches!(
+        LoadedList_Data {
+            server: fake.server()
+        }
+        .emit(),
+        Ok(Listing_Data::Loaded(_))
+    ));
+    assert!(began.elapsed() < std::time::Duration::from_millis(1_500));
+    // The hung one's opening ends within its time: nothing was done.
+    assert_eq!(
+        waiting.join().expect("the hung call"),
+        Err(Unobserved::Rejected(Rejection::Unadmitted))
+    );
+    held.join().expect("the hung socket");
     let _ = std::fs::remove_dir_all(directory);
 }

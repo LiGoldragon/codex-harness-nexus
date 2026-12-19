@@ -2,7 +2,7 @@ Signal
 [ :nexus:[ Unobserved ]
   :harness:[ SessionId State Tokens Failure ]
   :loom:[ ThreadName ]
-  :capsule:signal:[ Model Directory ]
+  :capsule:signal:[ Model Directory Milliseconds ]
   :message:signal:[ Message ] ]
 [ Start.{ ThreadName Model Directory }
   Adopt.{ SessionId ThreadName Model Directory }
@@ -33,14 +33,16 @@ Signal
   Unknown
   Down
   Unlaunchable
+  Unredeemable
   Refused.Integer
   Unobserved ]
-[ Server.String
+[ Socket.String
+  Server.{ Socket Milliseconds }
   Presence.[ Up Down ]
   Observed.{ SessionId ThreadName Model State Tokens Presence }
   Minutes.Integer
   Percent.Integer
   ResetsAt.Integer
-  Resets.Integer
+  Credits.Integer
   Window.{ Minutes Percent ResetsAt }
-  Quota.{ ⟦ Window ⟧ Resets } ]
+  Quota.{ ⟦ Window ⟧ Credits } ]

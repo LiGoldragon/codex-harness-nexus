@@ -1,6 +1,6 @@
 [package]
 name = "codex-harness-nexus"
-version = "1.1.1"
+version = "1.2.0"
 edition.workspace = true
 rust-version.workspace = true
 publish = false
@@ -20,14 +20,13 @@ codex-harness-nexus-wire = { path = "../wire" }
 capsule.workspace = true
 harness.workspace = true
 signal.workspace = true
-nexus.workspace = true
 nexus-serving.workspace = true
 shared-translator.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 nix = { version = "0.30", features = ["fs", "poll", "user"] }
+futures-util = { version = "0.3", default-features = false }
 
 [dev-dependencies]
-futures-util = { version = "0.3", default-features = false }
 nexus-exchange.workspace = true
 message.workspace = true
 loom.workspace = true

@@ -36,18 +36,18 @@ pub const MATRIX_FILE_NAME: &str = "codex-harness-matrix.signal";
 mod tests {
     use signal::{ContractDigest, Contracted, Handshake, HandshakeReceipt};
 
-    /// These two values identify the 1.1.1 wire to outside clients: the
+    /// These two values identify the 1.2.0 wire to outside clients: the
     /// public socket's greeting and the meta socket's, each the digest of its
     /// contract and of the contracts it imports.
     #[test]
     fn both_sockets_greet_the_release_peer() {
         assert_eq!(
             codex_harness::signal::Input::greeting().contract_digest,
-            ContractDigest(-120_552_559_755_207_485)
+            ContractDigest(2_931_359_523_892_457_800)
         );
         assert_eq!(
             codex_harness::meta::Input::greeting().contract_digest,
-            ContractDigest(-5_926_893_663_082_162_325)
+            ContractDigest(4_752_401_567_656_786_409)
         );
     }
 
@@ -59,7 +59,7 @@ mod tests {
         assert_eq!(
             codex_harness::signal::DIGEST,
             Handshake::composed(
-                ContractDigest(-684_340_208_473_657_994),
+                ContractDigest(2_953_397_253_674_528_591),
                 &[
                     nexus::DIGEST,
                     harness::DIGEST,

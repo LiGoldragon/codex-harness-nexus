@@ -5,10 +5,10 @@
 use capsule::signal::{Directory, Model, SextupleEffort};
 use codex_harness::meta;
 use codex_harness::signal::{
-    Input, Minutes, Observed, Output, Percent, Presence, Quota, Resets, ResetsAt, Send_Data,
-    Start_Data, Window,
+    Credits, Failed_Data, Input, Minutes, Observed, Output, Percent, Presence, Quota, ResetsAt,
+    Send_Data, Start_Data, Window,
 };
-use harness::{Flow, SessionId, State, Tokens};
+use harness::{Failure, Flow, SessionId, State, Tokens};
 use loom::{Aspect, Domain, Faculty, ThreadName};
 use shared_translator::{decode, encode};
 use translator_serving::{Budgeting, ValidTextBudget};
@@ -114,14 +114,14 @@ fn the_outputs_of_the_notion_are_written_and_read_back() {
                 resets_at: ResetsAt(1_798_156_800),
             },
         ],
-        resets: Resets(2),
+        credits: Credits(1),
     });
     assert_eq!(
         read::<Output>(
             "Metered.{
               [ { 300 42 1797638400 }
                 { 10080 81 1798156800 } ]
-              2 }"
+              1 }"
         ),
         metered
     );
@@ -135,6 +135,7 @@ fn the_outputs_of_the_notion_are_written_and_read_back() {
         ("Sent", Output::Sent),
         ("Interrupted", Output::Interrupted),
         ("Redeemed", Output::Redeemed),
+        ("Unredeemable", Output::Unredeemable),
         ("Unknown", Output::Unknown),
         ("Unlaunchable", Output::Unlaunchable),
         ("Down", Output::Down),
@@ -151,17 +152,29 @@ fn the_outputs_of_the_notion_are_written_and_read_back() {
         read::<Output>("Unobserved.Unanswered"),
         Output::Unobserved(nexus::Unobserved::Unanswered)
     );
+    let failed = Output::Failed(Failed_Data {
+        session_id: session(SESSION),
+        failure: Failure("stream disconnected before completion".into()),
+    });
+    assert_eq!(
+        read::<Output>(&format!(
+            "Failed.{{ {SESSION} «stream disconnected before completion» }}"
+        )),
+        failed
+    );
+    assert_eq!(read::<Output>(&encode(&failed)), failed);
 }
 
 #[test]
 fn the_meta_inputs_of_the_notion_are_read_and_answered_as_they_were_asked() {
     // Each is read as the Notion writes it; the encoder breaks a struct of
-    // two fields over lines, which reads as the same.
+    // two fields over lines where one is not a plain word, which reads as
+    // the same.
     for (asked, answered, encoded) in [
         (
-            "Configure.Server./example/run/codex.sock",
-            "Configured.Server./example/run/codex.sock",
-            "Configured.Server./example/run/codex.sock",
+            "Configure.Server.{ /example/run/codex.sock 60000 }",
+            "Configured.Server.{ /example/run/codex.sock 60000 }",
+            "Configured.Server.{ /example/run/codex.sock 60000 }",
         ),
         (
             "Configure.Transcripts./example/codex/sessions",
@@ -172,6 +185,11 @@ fn the_meta_inputs_of_the_notion_are_read_and_answered_as_they_were_asked() {
             "Configure.Latest.{ Astra.Medium gpt-6.4-astra }",
             "Configured.Latest.{ Astra.Medium gpt-6.4-astra }",
             "Configured.Latest.{\n  Astra.Medium\n  gpt-6.4-astra }",
+        ),
+        (
+            "Configure.FollowTime.60000",
+            "Configured.FollowTime.60000",
+            "Configured.FollowTime.60000",
         ),
     ] {
         let meta::Input::Configure(set) = read::<meta::Input>(asked);
@@ -185,4 +203,13 @@ fn the_meta_inputs_of_the_notion_are_read_and_answered_as_they_were_asked() {
         );
         assert_eq!(encode(&meta::Output::Configured(set)), encoded);
     }
+}
+
+#[test]
+fn a_configure_that_could_not_be_kept_is_unconfigured() {
+    assert_eq!(
+        read::<meta::Output>("Unconfigured"),
+        meta::Output::Unconfigured
+    );
+    assert_eq!(encode(&meta::Output::Unconfigured), "Unconfigured");
 }

@@ -1,13 +1,18 @@
-# Codex Harness Nexus 1.1.1
+# Codex Harness Nexus 1.2.0
 
-From Notion codex-harness-nexus 1.2.0 (with harness-nexus 1.2.0, translator
-0.2.0 and capsule-nexus 1.5.0). 1.0.0 was drawn whole from 1.1.0 of the
-Notion, a new version line; 1.1.0 changes its Latest, its Matrix file and one
-answer, and keeps the rest. 1.1.1 is a revision on the audit of tranche 2,
-toward Notion codex-harness-nexus 1.3.0 and harness-nexus 1.3.0: the strict
-state transitions, a broken connection told as its sessions going Down, a
-List that survives a lost Server, resets decided under one lock, the Matrix
-written only on change, and a rollout found once.
+From Notion codex-harness-nexus 1.5.0 (with harness-nexus 1.3.0, translator
+0 and capsule-nexus 1.6.0, the Capsule's contract at `7710542`). 1.0.0 was
+drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
+Latest, its Matrix file and one answer; 1.1.1 was a revision on the audit of
+tranche 2. 1.2.0 moves the Matrix file, both signals and the emission: a
+Follow carries its own time and ends Quiet; a Server is a socket and the time
+a call to it may take, and a kept session stays on its socket; the Matrix
+holds the Capsule's Latests and the Follow time; sessions are started so that
+Codex asks nothing, and any request it still makes is declined; a Configure
+that cannot be kept is Unconfigured; the quota tells its credits and a Redeem
+with none is Unredeemable; a turn that failed is told Failed; a subscriber is
+given each session's newest alone. A Matrix file of an earlier format is
+refused: there is no upgrade.
 
 ## One Nexus, one translator
 
@@ -21,23 +26,26 @@ app-server and its rollouts are called by and every word they answer with.
 flowchart LR
     w["the world: datom"] <--> t["the translator"]
     t <-- "signal, emissions" --> n["the Nexus: the Matrix"]
-    t <-- "one lasting WebSocket per Server" --> c["Codex's app-server"]
+    t <-- "one lasting WebSocket per socket, each call within the Server's time" --> c["Codex's app-server"]
     t -- "inotify, then reads" --> r["the rollouts under the transcripts"]
 ```
 
 The contracts are `crates/contract/ethos/{signal,meta,matrix,emission}.ethos`,
-generated together into `crates/contract/src/generated/`. They are the
-Notion's four Ethos blocks, with one change: `LoadedList`, `RateLimitsRead`
-and `ResetConsume` are written `.{ Server }`, not `.Server`. Ethos Zero
-refuses an emission that carries the same type as another (`Collision.Server`,
-since each carried type is bound to the one outcome of its emission), and the
-three carry the same `Server`. The meaning is the Notion's; the digest is not.
+generated together into `crates/contract/src/generated/` by Ethos Zero 41
+(`ab7a180`, the flake's `ethos-zero` input). They are the Notion's four Ethos
+blocks, with one change: `LoadedList`, `RateLimitsRead` and `ResetConsume`
+are written `.{ Server }`, not `.Server`. Ethos Zero refuses the Notion's
+text (`Rejected … Conceptual.{ [ 1 1 7 ] Collision.Server }`, since each
+carried type is bound to the one outcome of its emission, and the three
+carry the same `Server`; audit D1). The meaning is the Notion's; the digest
+is not.
 
 The imports are the Notion's: `Unobserved` from nexus; `SessionId State
 Tokens Failure Transcripts Offset WorkId Event` from harness-nexus-library
 1.0.2 (`1baa0d9`), whose `State::after` follows the diagram of harness-nexus
-1.3.0 strictly and whose `State::down` rests a session whose harness went
-down; `Model Directory Latest ModelId` from the Capsule's contract;
+1.3.0 strictly (a `Failed` ends a turn as a `TurnEnded` does) and whose
+`State::down` rests a session whose harness went down; `Model Directory
+Latest Latests ModelId Milliseconds` from the Capsule's contract;
 `ThreadName` from the Capsule repository's `loom`; `Message` from its
 `message`. The three are git dependencies on capsule-nexus 1.2.3
 (`7710542`).
@@ -45,104 +53,120 @@ down; `Model Directory Latest ModelId` from the Capsule's contract;
 ## The Latest
 
 A `Latest` is the Capsule's `{ Model ModelId }`: a model, written at any one
-of its efforts, and the id Codex is asked for. The Matrix holds them in the
-Configuration, one for a variant of Model at most. The lookup reads the
-model's variant alone, its effort never (`Matrix::model_id`, in
-`codex-harness-nexus-wire`), and `Configure.Latest` replaces the Latest of
-its variant whatever the effort either is written at, the others retained
-and the new one pushed (`Matrix::with_latest`); the configuration tool and
-the upgrade fold their Latests through the same, the last written standing.
-The Capsule's own lookup is on its `Latests`, a type this Matrix does not
-hold (its Ethos keeps `⟦ Latest ⟧`), so the one lookup is written here, once.
+of its efforts, and the id Codex is asked for. The Matrix's Configuration
+holds the Capsule's `Latests`, one for a variant of Model at most. The id a
+model is started with is found by the Capsule's
+`Latests::model_id_of_model_variant`, which reads the model's variant alone,
+its effort never; `Configure.Latest` sets it by the Capsule's
+`Latests::with_latest_replacing_model_variant`, the others retained and the
+new one pushed, and the first Matrix folds the Latests it is given through
+the same, the last of a variant standing. Neither is written again here.
 
-A model with no Latest is not launched: `Start`, `Resume` and `HarnessReset`
-answer `Unlaunchable` before any emission and change nothing, the Matrix
-included (a `HarnessReset` that would only wait is refused too, and a
-session whose harness is down is not excepted). `Stop`, `End`, `Send`,
-`Interrupt` and the rest need no id and are answered all the same. The Nexus
-no longer needs a Latest for every model to start: the configuration holds
-what it holds.
+A model with no Latest is not launched: `Start`, `Resume`, and the
+`HarnessReset` of a session whose harness is up, answer `Unlaunchable` before
+any emission and change nothing, the Matrix included (a `HarnessReset` that
+would only wait is refused too). A `HarnessReset` of a session whose harness
+is down answers `Reset` at once: nothing is done, and no Latest is looked up
+(audit D7). `Stop`, `End`, `Send`, `Interrupt` and the rest need no id and
+are answered all the same.
 
 ## The Matrix
 
 One value behind a mutex, kept whole in one signal file
 (`codex-harness-matrix.signal`, an archive of `matrix_file::Matrix`) in the
-place's state directory: the `Configuration` (`Server`, `Transcripts` and one
-Latests, one for a variant of `Model` at most), the `Sessions` (each `Kept`: its `Observed`, the
-`Server` it was started on, its `Directory`, the `Offset` read of its
-rollout, its work in flight) and the `Resets` waiting for a session's next
-Rested. A session outlives a restart of the Nexus. The file is written whole,
-beside and then renamed, before each answer, and after each Follow applied,
-only where the Matrix tells more than the file beyond the offsets
-(`Matrix::changed_beyond_offsets`: the configuration, the sessions, each one's
-state, tokens, presence, Server, directory and work in flight, the resets).
-A Follow whose rows changed nothing costs no write; its offset is written
-with the next change of anything else, and a Nexus that stops before then
-reads those rows again from the offset written, where they change nothing
-again. A file that cannot be written is reported on standard error and the
-Nexus goes on with the Matrix it holds: the meta signal has no
-`Unconfigured` to say so with.
+place's state directory: the `Configuration` (the `Server`, a socket and the
+`Milliseconds` a call to it may take; the `Transcripts`; the `Latests`; and
+the `Milliseconds` a Follow waits, the Follow time), the `Sessions` (each
+`Kept`: its `Observed`, the `Socket` it was started on, its `Directory`, the
+`Offset` read of its rollout, its work in flight) and the `Resets` waiting
+for a session's next Rested. A session outlives a restart of the Nexus. The
+file is written whole, beside and then renamed, before each answer, and after
+each Follow applied, only where the Matrix tells more than the file beyond the
+offsets (`Matrix::changed_beyond_offsets`: the configuration, the sessions,
+each one's state, tokens, presence, socket, directory and work in flight, the
+resets). A Follow whose rows changed nothing costs no write; its offset is
+written with the next change of anything else, and a Nexus that stops before
+then reads those rows again from the offset written, where they change
+nothing again. A file that cannot be written after a Follow, a session's
+change or an input is reported on standard error and the Nexus goes on with
+the Matrix it holds. A `Configure` is written first: where the file cannot
+be written it is reported, answered `Unconfigured`, and nothing changes.
 
-The Nexus starts from the Matrix file it finds, whatever Latests it holds
-(`codex-harness-configuration` writes it, keeping the sessions of a file that
-is there). A session kept up is followed again when the Nexus starts.
+### One writer, no upgrade
 
-### The file is upgraded on open
+The Nexus alone writes its Matrix file. `codex-harness-configuration` writes
+the first one of a place, only where there is none, with every value given
+on its command line, both times among them: the file is written beside and
+then hard-linked to its name, which the file system refuses where a file is
+there (`MatrixFile::create`, `Present`), and the tool then writes nothing.
+Every change after the first is a `Configure` on meta. No time is written in
+code.
 
-The 1.0.0 file kept each Latest as one of eight variants holding an id, paired
-with the eight of Model. `MatrixFile::open`, which the Nexus starts with,
-reads the archive as the current Matrix and, if it is not one, as the 1.0.0's
-(its types are kept, read only, in `matrix_file::legacy`); each old Latest of
-a variant becomes `{ that variant at its lowest effort, its id }` (`Low`, the
-lowest of both effort types: the old Latest said no effort, and the effort is
-never read in the lookup), the sessions and the resets are kept, and the file
-is written again whole in the current format, once. A file with no Latest is
-upgraded all the same. The current format is tried first; an old archive
-holding Latests is not one of it (the tests write old archives with ids of
-inline and of longer lengths, and none restores as the current Matrix), but
-the two are told apart by trial and not by a marker in the file.
+A Matrix file of an earlier format is refused when the Nexus opens it
+(`MatrixFile::read`, `Unarchived`), and the Nexus does not start; the file is
+left as it is. The place is given a new file by the configuration tool, once
+the old one is taken away. The nexus library offers no signal file that
+begins with the digest of the type it holds (Notion nexus 1.5.0, its last
+section): nexus `7708f8f` and signal `f8483cd` have none, so the file carries
+no mark of its format, and an earlier one is told by its failing to restore.
+The tests write archives of the 1.1 layout, with no session, one and three,
+and none restores as this Matrix. The 1.0-to-1.1 upgrade
+(`matrix_file::legacy`) is gone.
+
+The Nexus starts from the Matrix file it finds, whatever Latests it holds. A
+session kept up is followed again when the Nexus starts.
 
 ## Each input, its emissions
 
 | Input | Emissions, in order | In the Matrix | Answer |
 |---|---|---|---|
-| `Start` | `ThreadStart`; then the session's Follow | joins: Dry, Up, on the Server configured now, offset 0 | `Started`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
-| `Adopt` | the session's Follow, from offset 0 | joins: Dry, Down, on the Server configured now | `Adopted` |
+| `Start` | `ThreadStart`; then the session's Follow | joins: Dry, Up, on the socket configured now, offset 0 | `Started`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
+| `Adopt` | the session's Follow, from offset 0 | joins: Dry, Down, on the socket configured now | `Adopted` |
 | `Stop` | `ThreadUnload` | Down; its state rests (`State::down`); no Follow | `Stopped`; `Refused.n` |
 | `Resume` | `ThreadResume`; then Follow from the offset kept | Up | `Resumed`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
-| `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now | its id joins `Resets` until its next Rested; Down: nothing; Down where the unload is done and the resume fails | `Reset`, when the reset is done or kept; `Refused.n` (or `Unobserved`) if the reset at once fails; `Unlaunchable`, with no emission and nothing kept, where its model has no Latest |
+| `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now; Down: none | its id joins `Resets` until its next Rested; Down: nothing; Down where the unload is done and the resume fails | `Reset`, when the reset is done or kept, and at once where its harness is down (no Latest looked up); `Refused.n` (or `Unobserved`) if the reset at once fails; `Unlaunchable`, with no emission and nothing kept, where its harness is up and its model has no Latest |
 | `End` | `ThreadArchive` | leaves; a last `Changed` tells it `Ended` | `Ended`; `Refused.n` |
-| `List` | `LoadedList`, to each Server a session is kept on | Up where Codex lists it loaded, Down where not; a Server that cannot be listed (refusing, or not reached) is reported and lists nothing, so its sessions are Down | `Listed` |
-| `Subscribe` | none | none | `Subscribed`, then `Changed` |
+| `List` | `LoadedList`, to each socket a session is kept on, within the time configured now | Up where Codex lists it loaded, Down where not; a socket that cannot be listed (refusing, or not reached) is reported and lists nothing, so its sessions are Down | `Listed` |
+| `Subscribe` | none | none | `Subscribed`, once, then `Changed` and `Failed` |
 | `Send` | `TurnStart` | none | `Sent`; `Down` where its harness is down |
 | `Interrupt` | `TurnInterrupt` | none | `Interrupted`; `Down` where its harness is down |
 | `Meter` | `RateLimitsRead`, to the Server configured now | none | `Metered` |
-| `Redeem` | `ResetConsume`, to the Server configured now | none | `Redeemed` |
+| `Redeem` | `ResetConsume`, to the Server configured now | none | `Redeemed`; `Unredeemable` where there is none to redeem; `Refused.n` |
 
 An input that names a session not kept answers `Unknown`, before any
 emission (and before `Unlaunchable`). A refusal from Codex is `Refused.<its JSON-RPC error code>`; an
-emission with no outcome is `Unobserved` with what the lane says. `Failed` is
-declared, as the Notion has it, and nothing produces it: no row of the
-rollout table is a failure, and `Event::Failed` is never made. The Matrix
-keeps the Server a session was started on, so a `Configure.Server` moves only
-the sessions started after it.
+emission with no outcome is `Unobserved` with what the lane says. The
+Matrix keeps the socket a session was started on, so a `Configure.Server`
+moves only the sessions started after it to its socket; every call, to a
+kept session's socket or the one configured now, is made within the time
+configured now. A `Failed` is told to subscribers when a rollout row tells a
+turn failed (below); it is no answer to an input.
 
 ## Following
 
 ```mermaid
 flowchart TB
-    u["a session's harness is Up"] --> f["its loop emits Follow: transcripts, session, offset"]
-    f --> t["the translator waits until the rollout is longer than the offset, reads to the last whole line"]
+    u["a session's harness is Up"] --> f["its loop emits Follow: transcripts, session, offset, the Follow time configured now"]
+    f --> t["the translator waits, for that time at most, until the rollout is longer than the offset, reads to the last whole line"]
     t --> e["Followed: its events, the new offset"]
+    t --> q["Quiet: the time passed with no growth; nothing changes, no offset is kept"]
     e --> s["each event: State::after, tokens from ContextSize; work in flight kept in Kept"]
-    s --> p["each change of state, tokens or presence: Changed to every subscriber"]
-    s --> f
+    s --> p["each change of state, tokens or presence: Changed to every subscriber; a Failed event: Failed beside it"]
+    s -- "its harness up, the session kept" --> f
+    q -- "its harness up, the session kept" --> f
+    q -- "otherwise" --> x["the loop ends: no Follow waits longer than its time"]
 ```
 
 A session's loop is a thread of its own, holding one Follow outstanding. Each
-loop has an epoch; a Stop, an End, a Resume, or a List that finds the harness
-gone makes it stale, and a Follow that answers late is dropped unread, to be
-read again from the offset kept.
+Follow carries the Follow time configured now (`Configure.FollowTime`). A
+Follow that grows answers `Followed` at once; one whose time passes with no
+growth answers `Quiet`: nothing changes and no offset is kept, and the loop
+emits the next Follow only while its epoch is current, the session is kept
+and its harness is up; otherwise it ends. So a Follow of a session taken
+down by `Stop` or `End`, or of an adopted id whose rollout never comes, ends
+within its time, its thread with it. Each loop has an epoch; a Stop, an End,
+a Resume, or a List that finds the harness gone makes it stale, and a Follow
+that answers late is dropped unread, to be read again from the offset kept.
 
 A Follow that goes unanswered while its loop is current tells that the
 connection holding the session's thread broke, or that the translator is
@@ -167,25 +191,56 @@ unobserved leaves the session Down, kept and published by its `Changed`.
 
 ## Subscribing
 
-`Subscribe` is answered with a stream: `Reply::Subscribed(Publisher::open())`.
-The state is `ObservedSessions`, every session as it is; a change is one
-`Observed`, which replaces the session it is of, joins it, or (state `Ended`)
-removes it. `Opened` and `Lagged` are `Subscribed`; each change is `Changed`.
-The Publisher keeps the last 256 changes (`SUBSCRIBER_CAPACITY`, the Nexus's
-own: the Notion sets none). The Matrix holds each session's `Observed` too: a
-second copy of what the Publisher holds, kept in agreement at the one place
-that publishes.
+`Subscribe` is answered with a stream of this repository's own
+(`Subscribers::open`), opened under the Matrix's lock on every session as it
+is: `Subscribed` once, then each `Told`, `Changed.Observed` or
+`Failed.{ SessionId Failure }`. Every telling is made under the same lock, so
+a stream misses nothing told after it opened. Each subscriber has a mailbox
+that keeps, for each session, the newest `Changed` and the newest `Failed`
+it has not yet taken, each in place of the one before it and in the turn the
+first of its kind came: a subscriber that has not taken a session's last
+`Changed` is given that session's newest alone, nothing queues, and no number
+bounds it (the most a mailbox holds is two for each session kept). A stream
+is never handed the whole state anew: no `Lagged` is made. The state a
+subscriber folds is `ObservedSessions`; a `Changed` replaces the session it
+is of, joins it, or (state `Ended`) removes it, and a `Failed` changes no
+session.
+
+The nexus library's `Publisher` (nexus `7708f8f`) keeps the last *n* changes
+and hands a subscriber further behind the whole state as `Lagged`; it has no
+newest-of-each-session mailbox, so it is not used here, and no shared change
+was made to nexus-serving, whose `Reply::Subscribed` takes any stream of
+frames.
 
 ## The translator
 
-One lasting connection per Server: a WebSocket over its Unix socket (a client
+One lasting connection per socket: a WebSocket over the Unix socket (a client
 upgrade, then one JSON-RPC message to each text frame), opened on the first
 emission that needs it, `initialize`d and `initialized` once, and kept open,
 because a thread stays loaded on Codex's server only while some connection
 subscribes to it. A thread of its own reads every frame, hands each answer to
-its waiter by id, answers each ping, and drops each notification and each
-request of the server's. If the connection breaks, the waiters are told
-(`Unanswered`) and the next emission reconnects.
+its waiter by id, answers each ping, drops each notification, and declines
+each request of the server's at once with a JSON-RPC error under the
+request's own id (code -32601, a method the client does not answer), which
+Codex reads, for an approval, as the approval denied. If the connection
+breaks, the waiters are told (`Unanswered`) and the next emission
+reconnects.
+
+Every call carries its `Server`, a socket and the `Milliseconds` configured
+now. A call waits for its answer that long at most and is then `Unanswered`,
+its waiter forgotten (the call may have been made); each write is bounded by
+the same time. Opening a connection, the connect, the upgrade and the
+`initialize`, is bounded by it too, and an opening that does not end in time
+is `Rejected.Unadmitted`, as the emission's request was never written. No
+lock is held while a connection opens: the open connections are looked up
+under a lock that is taken again only to keep the new one (where another
+emission opened one to the same socket meanwhile, that one is kept and the
+new one, holding no thread, is shut), so one hung app-server holds back no
+emission to another.
+
+Every thread is begun and brought up so that Codex asks nothing of it:
+`thread/start` and `thread/resume` carry `approvalPolicy: never`. The sandbox
+is Codex's own configuration's.
 
 A thread a connection started or resumed is held by it until Codex lets it
 go (`thread/unsubscribe`, `thread/archive`). Each connection has a pipe whose
@@ -198,16 +253,16 @@ going Down.
 
 | Emission | Codex's method | Parameters |
 |---|---|---|
-| `ThreadStart` | `thread/start` | `model` (the id of the Latest of the model's variant), `cwd`, `config.model_reasoning_effort` (the model's effort word); answers `thread.id` |
-| `ThreadResume` | `thread/resume` | `threadId`, `model`, `config.model_reasoning_effort` |
+| `ThreadStart` | `thread/start` | `model` (the id of the Latest of the model's variant), `cwd`, `config.model_reasoning_effort` (the model's effort word), `approvalPolicy: never`; answers `thread.id` |
+| `ThreadResume` | `thread/resume` | `threadId`, `model`, `config.model_reasoning_effort`, `approvalPolicy: never` |
 | `ThreadUnload` | `thread/unsubscribe` | `threadId` (any status answered is `Stopped`) |
 | `ThreadArchive` | `thread/archive` | `threadId` |
 | `LoadedList` | `thread/loaded/list` | `cursor`, followed to the last page |
 | `TurnStart` | `turn/start` | `threadId`, one `text` item holding the Message as its datom |
 | `TurnInterrupt` | `thread/read` (`includeTurns`), then `turn/interrupt` | `threadId`, `turnId` of the turn `inProgress`; none running is `Interrupted` |
-| `RateLimitsRead` | `account/rateLimits/read` | none; each of `rateLimits.primary` and `secondary` with its length and reset time is a `Window`; `Resets` is `rateLimitResetCredits.availableCount` |
-| `ResetConsume` | `account/rateLimitResetCredit/consume` | `idempotencyKey`, fresh each time; `reset` and `alreadyRedeemed` are `Redeemed`; `noCredit` and `nothingToReset` are `Unredeemed.0` |
-| `Follow` | none: the rollout | see below |
+| `RateLimitsRead` | `account/rateLimits/read` | none; each of `rateLimits.primary` and `secondary` with its length and reset time is a `Window`; `Credits` is `rateLimitResetCredits.availableCount` |
+| `ResetConsume` | `account/rateLimitResetCredit/consume` | `idempotencyKey`, fresh each time; `reset` and `alreadyRedeemed` are `Redeemed`; any other outcome (`noCredit`, `nothingToReset`) is `Unredeemable`, as Codex gives no code for it |
+| `Follow` | none: the rollout | see below; it waits its own `Milliseconds` at most |
 
 The effort is not a field of `thread/start` or `thread/resume` in Codex's
 protocol; it is the configuration `model_reasoning_effort`, which the
@@ -218,11 +273,12 @@ words (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`) are the Capsule's
 written there alone.
 
 How a call ends: Codex answers, the emission's own outcome; Codex refuses with
-a JSON-RPC error, `Un…` with its code and no other number (`Unredeemed.0` and
-`Unfollowed.<errno>` are the two places where there is no code of Codex's);
-the Server cannot be reached or does not take the upgrade, no outcome,
-`Rejected.Unadmitted`; the connection breaks after the request was written,
-or the answer cannot be read, no outcome, `Unanswered`.
+a JSON-RPC error, `Un…` with its code and no other number (`Unfollowed.<errno>`
+is the one place where there is no code of Codex's); the socket cannot be
+reached, does not take the upgrade, or is not opened within the time, no
+outcome, `Rejected.Unadmitted`; the connection breaks after the request was
+written, the answer cannot be read, or it does not come within the time, no
+outcome, `Unanswered`.
 
 `Follow` finds the rollout under the transcripts as
 `YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl`, one way: the transcripts
@@ -235,17 +291,20 @@ year, month and day (`CREATE`, `MOVED_TO`), or the nearest directory above
 the transcripts while they do not exist, and looks again after each wake. A
 remembered rollout that can no longer be read is forgotten, to be found
 again. The Follow waits until the rollout is longer than the offset by a
-whole line; reads to the last newline; reads each line into a row type of
-the translator's own, by `payload.type`. Each wait is a `poll` of the
-inotify descriptor beside the read end of the pipe of the connection holding
-the thread, where one holds it. What the rollout holds already is read
-though that connection broke.
+whole line, or until its time has passed, whichever is first, finding the
+rollout included: the time passing is `Quiet`. It reads to the last newline,
+and reads each line into a row type of the translator's own, by
+`payload.type`. Each wait is a `poll`, with the time left as its timeout, of
+the inotify descriptor beside the read end of the pipe of the connection
+holding the thread, where one holds it. What the rollout holds already is
+read though that connection broke.
 
 | Row | Event |
 |---|---|
 | `task_started` | `PromptSubmitted` |
 | `token_count`, `info.last_token_usage.input_tokens` (`info` may be null) | `ContextSize` |
 | `task_complete` | `TurnEnded` |
+| `task_complete` carrying `payload.error` | `Failed`, with the text of `error.message`: the turn's end |
 | `turn_aborted` | `Interrupted` |
 
 and drops every other row. A rollout that cannot be read is `Unfollowed` with
@@ -257,23 +316,23 @@ The shared serving does both sockets. The bare contract is the call on each
 (`Enveloping` is the identity, as the Communication Nexus's: no Caller, no
 `Failed` string). The public socket's transport bounds are the pair's
 admission; nobody is kept out of it. The meta socket carries `Configure`
-only; a `Configure.Latest` replaces the Latest of its model's variant and
-pushes the new one.
+only: `Server` (the socket sessions are started on from now, and the time
+every call is made within), `Transcripts`, `Latest` (it replaces the Latest
+of its model's variant and pushes the new one) and `FollowTime`. Each is
+answered `Configured` once the file is written, or `Unconfigured`, with
+nothing changed, where it cannot be.
 
 ## Not done
 
-- `thread/start` carries no approval policy or sandbox: Codex's own
-  configuration decides, and a thread that asks for an approval waits for one
-  no connection of this Nexus answers (a request of the server's is dropped).
-- No timeout bounds a request to Codex: a server that never answers holds the
-  emission's thread until the connection breaks.
 - A session kept Up when the pair last ended is followed again when it
   starts, though the translator that held its thread is gone: it is Down
-  only once a List finds it so.
-- A Follow of a session whose harness was taken down by `Stop` or `End`, or
-  of an adopted id whose rollout never comes, waits in the translator, its
-  Nexus thread with it, until the rollout grows or the connection that held
-  the thread breaks. A Follow time, in 1.2.0, gives it an end.
+  only once a List finds it so (each of its Follows ends Quiet meanwhile).
+- A Follow time of zero, or below, makes every Follow end Quiet at once and
+  its loop emit the next at once: the Nexus does not refuse such a
+  configuration.
 - A rollout created in a directory older than the newest day is not seen
   until the Follow is emitted again: Codex creates a rollout under the day it
   is begun.
+- The Matrix file carries no digest of the type it holds; see "One writer,
+  no upgrade".
+- The tests stay in this repository (audit Codex 12).

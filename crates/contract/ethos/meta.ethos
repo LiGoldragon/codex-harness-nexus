@@ -1,7 +1,8 @@
 Signal
 [ signal:[ Server ]
   :harness:[ Transcripts ]
-  :capsule:signal:[ Latest ] ]
+  :capsule:signal:[ Latest Milliseconds ] ]
 [ Configure.Set ]
-[ Configured.Set ]
-[ Set.[ Server Transcripts Latest ] ]
+[ Configured.Set
+  Unconfigured ]
+[ Set.[ Server Transcripts Latest FollowTime.Milliseconds ] ]

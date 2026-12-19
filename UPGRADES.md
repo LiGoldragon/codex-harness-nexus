@@ -1,5 +1,106 @@
 # Upgrades
 
+## 1.2.0 — from Notion codex-harness-nexus 1.5.0 and harness-nexus 1.3.0: the Follow time, the Server's time, the Capsule's Latests, Unconfigured, Unredeemable, Failed, a subscriber given the newest
+
+**Move everything together: the pair, every peer that greets either socket,
+and the place's Matrix file.** The public signal, the meta signal, the
+Matrix and the emission all change, so every member is 1.2.0 and a 1.1 peer
+is refused with the new digest. There is no upgrade of the Matrix file: a
+file of an earlier format (1.1 or 1.0) is refused when the Nexus opens it,
+the Nexus does not start, and the file is left as it is. Take it away and
+give the place a new one with `codex-harness-configuration`, both times set
+there:
+
+```sh
+codex-harness-configuration "$state/codex-harness-matrix.signal" \
+  '{ { /run/user/1000/codex.sock 60000 } /home/li/.codex/sessions [ … ] 60000 }'
+```
+
+The sessions a 1.1 file kept are not carried over; adopt them again
+(`Adopt`) where they are wanted.
+
+| Greeting | 1.1.1 | 1.2.0 |
+|---|---|---|
+| public socket | `-120552559755207485` | `2931359523892457800` |
+| meta socket | `-5926893663082162325` | `4752401567656786409` |
+
+- **The Follow time** (audit A2, Codex 2). `Follow.{ Transcripts SessionId
+  Offset Milliseconds }`, and `Following` gains `Quiet`. The translator waits
+  for the rollout to grow, finding it included, for the Follow's time at
+  most, polling its inotify watch and the connection's pipe with the time
+  left: growth answers `Followed` at once, the time passing answers `Quiet`.
+  On `Quiet` nothing changes and no offset is kept; the Nexus emits the next
+  Follow only while the session is kept and its harness is up, and otherwise
+  its loop ends, so no Follow, and no thread of the Nexus or the translator,
+  waits longer than its time on a session that was stopped, ended, or
+  adopted with no rollout. Meta `Configure.FollowTime.<milliseconds>`; the
+  Matrix keeps it in its Configuration.
+- **The Server's time** (Codex 5). `Server.{ Socket Milliseconds }`,
+  `Socket.String`: `Configure.Server.{ /run/codex.sock 60000 }`. A call to
+  Codex waits for its answer that long at most and is then
+  `Unobserved.Unanswered`; each write, and the opening of a connection
+  (`Rejected.Unadmitted` where it does not end in time), are bounded by it.
+  No lock is held while a connection opens, so one hung app-server holds
+  back no emission to another. A kept session stays on the socket it was
+  started on (`Kept.{ Observed Socket Directory Offset ⟦ WorkId ⟧ }`), called
+  within the time configured now; `List` asks each socket.
+- **The Matrix as the Notion draws it.** `Configuration.{ Server Transcripts
+  Latests Milliseconds }`, `Latests` the Capsule's; the id a model is started
+  with is found by the Capsule's `Latests::model_id_of_model_variant` and set
+  by `with_latest_replacing_model_variant` (audit D9): this repository's own
+  lookup, `Matrix::model_id` and `Matrix::with_latest`, is gone.
+  `Resets.⟦ SessionId ⟧` as before; the Signal's `Resets.Integer` is now
+  `Credits` (D5).
+- **Codex asks nothing** (Codex 4, D2). `thread/start` and `thread/resume`
+  carry `approvalPolicy: never`, and every request Codex still makes on a
+  connection, an approval among them, is declined at once with a JSON-RPC
+  error under its own id (Codex reads that, for an approval, as denied), so
+  no turn waits on an answer no one gives.
+- **Unconfigured.** A `Configure` writes the file first: where it cannot be
+  written it is reported, answered `Unconfigured`, and nothing changes. Only
+  the Nexus writes over its Matrix file: `codex-harness-configuration` writes
+  one only where there is none, with every value (the Server's time and the
+  Follow time among them), and otherwise refuses and writes nothing; it no
+  longer replaces the configuration of a file that is there.
+- **HarnessReset of a session whose harness is down** answers `Reset` at
+  once: nothing is done and no Latest is looked up (D7). One whose harness is
+  up, of a model with no Latest, is still `Unlaunchable`.
+- **The quota.** `Quota.{ ⟦ Window ⟧ Credits }`, `Credits.Integer`. A
+  `Redeem` with nothing to redeem (Codex's `noCredit`, `nothingToReset`, or
+  any outcome other than `reset` and `alreadyRedeemed`) answers the new bare
+  output `Unredeemable` (the emission's `Redeeming` gains it, D4);
+  `Unredeemed(0)` is gone.
+- **Failed** (D3). A rollout row `task_complete` carrying `payload.error` is
+  `Event::Failed` with the text of `error.message`, and is the turn's end
+  (the library moves the state as for `TurnEnded`). The Nexus tells
+  subscribers `Failed.{ SessionId Failure }` beside the `Changed`.
+- **What a subscriber is told** (D8). `Subscribed` once, then `Changed` and
+  `Failed`. Each subscriber has a mailbox of its own that keeps the newest
+  `Changed` and the newest `Failed` of each session it has not yet taken, so
+  one that has not taken a session's last `Changed` is given that session's
+  newest alone: nothing queues, no `Lagged` is made, and no number bounds it.
+  `SUBSCRIBER_CAPACITY` and the nexus library's `Publisher` are no longer
+  used; this is written in this repository (`Subscribers`, `Mailbox`), with
+  no change to nexus-serving, whose `Reply::Subscribed` takes any stream.
+- **No upgrade.** `matrix_file::legacy` and its trial decode, the 1.0-to-1.1
+  upgrade, are gone, and `MatrixFile::open` with them: the Nexus starts from
+  `MatrixFile::read`. The nexus library at `7708f8f` offers no signal file
+  that begins with the digest of the type it holds, so the file carries no
+  such mark, and an earlier format is told by its failing to restore (tested
+  with archives of the 1.1 layout).
+- **Ethos.** Regenerated with Ethos Zero 41 (`ab7a180`), the four files the
+  Notion's, with the one change kept from 1.0.0: `LoadedList`,
+  `RateLimitsRead` and `ResetConsume` carry `.{ Server }`, since the
+  generator still refuses the Notion's `.Server` (`Collision.Server`, D1).
+- **Pins**, unchanged: harness-nexus-library 1.0.2 (`1baa0d9`);
+  `capsule-contract`, `loom` and `message` at capsule-nexus `7710542`; nexus
+  `7708f8f`, signal `f8483cd`, translator `1c5c8f1` (client, serving,
+  contract) and `ec49803` (shared translator), datom-codec `f95ddde`, protos
+  `e1d7e96`. The daemon now depends on `futures-util` and no longer on
+  `nexus`.
+- **Not in this release.** The tests stay in this repository (Codex 12). The
+  translator still issues `thread/read` before `turn/interrupt` (D10).
+
 ## 1.1.1 — a revision on the tranche 2 audit: strict transitions, broken connections, resets under one lock, the Matrix written on change
 
 **Move the pair and every peer that greets it together; the Matrix file is

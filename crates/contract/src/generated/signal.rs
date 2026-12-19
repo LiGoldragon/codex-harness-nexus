@@ -14,16 +14,26 @@ extern crate alloc;
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 #[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
-pub struct Server(pub alloc::string::String);
+pub struct Socket(pub alloc::string::String);
 #[cfg(feature = "datom")]
 #[rustfmt::skip]
-impl datom_codec::Keying for Server {
+impl datom_codec::Keying for Socket {
     fn as_word(&self) -> &str {
         datom_codec::Keying::as_word(&self.0)
     }
     fn from_word(word: &str) -> Self {
         Self(datom_codec::Keying::from_word(word))
     }
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Server {
+    pub socket: Socket,
+    pub milliseconds: capsule::signal::Milliseconds,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -76,7 +86,7 @@ pub struct ResetsAt(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Resets(pub i64);
+pub struct Credits(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -96,7 +106,7 @@ pub struct Window {
 )]
 pub struct Quota {
     pub window_vector: alloc::vec::Vec<Window>,
-    pub resets: Resets,
+    pub credits: Credits,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -185,6 +195,7 @@ pub enum Output {
     Unknown,
     Down,
     Unlaunchable,
+    Unredeemable,
     Refused(i64),
     Unobserved(nexus::Unobserved),
 }
@@ -269,7 +280,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-684340208473657994i64),
+    ::signal::ContractDigest(2953397253674528591i64),
     &[
         ::nexus::DIGEST,
         ::harness::DIGEST,

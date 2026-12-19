@@ -21,11 +21,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     shared_translator::placement::Preparable::prepare_for_start(&place.place)
         .map_err(|error| format!("place preparation failed: {error}"))?;
     // The Nexus does not start without its Matrix: the file in its place's
-    // state directory, which is upgraded here if the 1.0.0 Nexus wrote it.
+    // state directory, of this format. A file of an earlier one is refused
+    // and left as it is; the place is given a new one by the configuration
+    // tool.
     let matrix_file = MatrixFile::in_state(&shared_translator::placement::state_path(&place.place));
     let matrix = matrix_file
-        .open()
-        .map_err(|error| format!("Codex Harness Nexus has no configuration: {error}"))?;
+        .read()
+        .map_err(|error| format!("Codex Harness Nexus has no Matrix to start from: {error}"))?;
     let listeners = Listeners::<codex_harness_nexus_wire::CodexHarnessNexus>::bind(
         &place.place,
         admission,

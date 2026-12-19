@@ -11,7 +11,7 @@ use crate::emission::{
     ThreadArchive_Data, ThreadResume_Data, ThreadStart_Data, ThreadUnload_Data, TurnInterrupt_Data,
     TurnStart_Data,
 };
-use crate::signal::{Minutes, Percent, Quota, Resets, ResetsAt, Window};
+use crate::signal::{Credits, Minutes, Percent, Quota, ResetsAt, Window};
 use capsule::effort::CODEX_EFFORT_CONFIGURATION_KEY;
 use capsule::signal::Model;
 use harness::SessionId;
@@ -23,16 +23,31 @@ use std::os::fd::AsFd;
 use std::sync::atomic::{AtomicU64, Ordering};
 use translator_contract::Emittable;
 
-/// What a thread is begun or brought up with: its model, and its effort as
-/// the configuration Codex reads it from. The effort's word and the key Codex
+/// The approval policy every thread is begun and brought up under: Codex
+/// asks nothing of it, so no turn waits on an approval.
+const NEVER_ASK: &str = "never";
+
+/// What a thread is begun or brought up with, beside what names it: its
+/// model, its effort as the configuration Codex reads it from, and an
+/// approval policy that asks nothing. The effort's word and the key Codex
 /// reads it under are the Capsule's, written there alone.
-fn model_settings(model: &Model, model_id: &str) -> (Value, Value) {
+fn thread_settings(model: &Model, model_id: &str) -> serde_json::Map<String, Value> {
     let mut config = serde_json::Map::new();
     config.insert(
         CODEX_EFFORT_CONFIGURATION_KEY.to_owned(),
         json!(model.effort_word()),
     );
-    (json!(model_id), Value::Object(config))
+    let mut settings = serde_json::Map::new();
+    settings.insert("model".to_owned(), json!(model_id));
+    settings.insert("config".to_owned(), Value::Object(config));
+    settings.insert("approvalPolicy".to_owned(), json!(NEVER_ASK));
+    settings
+}
+
+/// The settings with what names the thread joined to them.
+fn with(mut settings: serde_json::Map<String, Value>, key: &str, value: Value) -> Value {
+    settings.insert(key.to_owned(), value);
+    Value::Object(settings)
 }
 
 /// The outcome of a request Codex may have refused: its own, read from the
@@ -100,7 +115,7 @@ impl TurnStatus {
 #[serde(rename_all = "camelCase")]
 struct Limits {
     rate_limits: Snapshot,
-    rate_limit_reset_credits: Option<Credits>,
+    rate_limit_reset_credits: Option<ResetCredits>,
 }
 
 #[derive(Deserialize)]
@@ -119,7 +134,7 @@ struct LimitWindow {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Credits {
+struct ResetCredits {
     available_count: i64,
 }
 
@@ -142,7 +157,7 @@ impl Limits {
                 .flatten()
                 .filter_map(LimitWindow::window)
                 .collect(),
-            resets: Resets(
+            credits: Credits(
                 self.rate_limit_reset_credits
                     .map_or(0, |credits| credits.available_count),
             ),
@@ -156,9 +171,14 @@ struct Consumed {
 }
 
 impl Consumed {
-    /// Whether a reset credit was spent, now or by this attempt before.
-    fn redeemed(&self) -> bool {
-        matches!(self.outcome.as_str(), "reset" | "alreadyRedeemed")
+    /// What Codex's outcome is read as: a reset credit spent, now or by this
+    /// attempt before, is Redeemed; none there, or none due, is
+    /// Unredeemable, as Codex gives no code for it.
+    fn redeeming(&self) -> Redeeming_Data {
+        match self.outcome.as_str() {
+            "reset" | "alreadyRedeemed" => Redeeming_Data::Redeemed,
+            _ => Redeeming_Data::Unredeemable,
+        }
     }
 }
 
@@ -191,12 +211,12 @@ impl Emittable for ThreadStart_Data {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Starting_Data, Unobserved> {
-        let (model, config) = model_settings(&self.model, &self.model_id.0);
+        let settings = thread_settings(&self.model, &self.model_id.0);
         ended(
             Connection::loading(
-                &self.server.0,
+                &self.server,
                 "thread/start",
-                json!({ "model": model, "cwd": self.directory.0, "config": config }),
+                with(settings, "cwd", json!(self.directory.0)),
                 started_thread,
             ),
             started,
@@ -211,7 +231,7 @@ impl Emittable for ThreadUnload_Data {
     fn emit(&self) -> Result<Stopping_Data, Unobserved> {
         ended(
             Connection::letting_go(
-                &self.server.0,
+                &self.server,
                 "thread/unsubscribe",
                 json!({ "threadId": self.session_id.0 }),
                 &self.session_id.0,
@@ -226,12 +246,12 @@ impl Emittable for ThreadResume_Data {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Resuming_Data, Unobserved> {
-        let (model, config) = model_settings(&self.model, &self.model_id.0);
+        let settings = thread_settings(&self.model, &self.model_id.0);
         ended(
             Connection::loading(
-                &self.server.0,
+                &self.server,
                 "thread/resume",
-                json!({ "threadId": self.session_id.0, "model": model, "config": config }),
+                with(settings, "threadId", json!(self.session_id.0)),
                 |_| Some(self.session_id.0.clone()),
             ),
             done(Resuming_Data::Resumed),
@@ -246,7 +266,7 @@ impl Emittable for ThreadArchive_Data {
     fn emit(&self) -> Result<Ending_Data, Unobserved> {
         ended(
             Connection::letting_go(
-                &self.server.0,
+                &self.server,
                 "thread/archive",
                 json!({ "threadId": self.session_id.0 }),
                 &self.session_id.0,
@@ -268,7 +288,7 @@ impl LoadedList_Data {
                 None => json!({}),
             };
             let page: LoadedThreads = serde_json::from_value(Connection::request(
-                &self.server.0,
+                &self.server,
                 "thread/loaded/list",
                 params,
             )?)
@@ -301,7 +321,7 @@ impl Emittable for TurnStart_Data {
         let text = encode(&self.message);
         ended(
             Connection::request(
-                &self.server.0,
+                &self.server,
                 "turn/start",
                 json!({
                     "threadId": self.session_id.0,
@@ -318,7 +338,7 @@ impl TurnInterrupt_Data {
     /// The turn the thread is running, when it runs one.
     fn running(&self) -> Result<Option<String>, Failure> {
         let read: ReadThread = serde_json::from_value(Connection::request(
-            &self.server.0,
+            &self.server,
             "thread/read",
             json!({ "threadId": self.session_id.0, "includeTurns": true }),
         )?)
@@ -349,7 +369,7 @@ impl Emittable for TurnInterrupt_Data {
         };
         ended(
             Connection::request(
-                &self.server.0,
+                &self.server,
                 "turn/interrupt",
                 json!({ "threadId": self.session_id.0, "turnId": turn }),
             ),
@@ -364,7 +384,7 @@ impl Emittable for RateLimitsRead_Data {
 
     fn emit(&self) -> Result<Metering_Data, Unobserved> {
         ended(
-            Connection::request(&self.server.0, "account/rateLimits/read", Value::Null),
+            Connection::request(&self.server, "account/rateLimits/read", Value::Null),
             |value| {
                 serde_json::from_value::<Limits>(value)
                     .ok()
@@ -379,25 +399,19 @@ impl Emittable for ResetConsume_Data {
     type Outcome = <Self as Emitted>::Outcome;
 
     /// A call Codex answered without spending a credit, because none was
-    /// there or none was due, has no error code of Codex's to carry: it is
-    /// `Unredeemed.0`.
+    /// there or none was due, is `Unredeemable`; a refusal carries Codex's
+    /// code.
     fn emit(&self) -> Result<Redeeming_Data, Unobserved> {
         ended(
             Connection::request(
-                &self.server.0,
+                &self.server,
                 "account/rateLimitResetCredit/consume",
                 json!({ "idempotencyKey": idempotency_key() }),
             ),
             |value| {
                 serde_json::from_value::<Consumed>(value)
                     .ok()
-                    .map(|consumed| {
-                        if consumed.redeemed() {
-                            Redeeming_Data::Redeemed
-                        } else {
-                            Redeeming_Data::Unredeemed(0)
-                        }
-                    })
+                    .map(|consumed| consumed.redeeming())
             },
             Redeeming_Data::Unredeemed,
         )
@@ -407,25 +421,31 @@ impl Emittable for ResetConsume_Data {
 impl Emittable for Follow_Data {
     type Outcome = <Self as Emitted>::Outcome;
 
-    /// The rollout's rows after the offset, as events. A rollout that cannot
-    /// be read is `Unfollowed` with the operating system's error number.
-    /// While it waits, the Follow waits as well on the breaking of the
-    /// connection that holds the session's thread: where that connection
-    /// breaks, Codex unloaded the thread, and the Follow ends with no
-    /// outcome, `Unanswered`, which the Nexus reads as its harness gone down.
+    /// The rollout's rows after the offset, as events, waited for as long as
+    /// the Follow's time: the time passing with no growth is `Quiet`. A
+    /// rollout that cannot be read is `Unfollowed` with the operating
+    /// system's error number. While it waits, the Follow waits as well on the
+    /// breaking of the connection that holds the session's thread: where that
+    /// connection breaks, Codex unloaded the thread, and the Follow ends with
+    /// no outcome, `Unanswered`, which the Nexus reads as its harness gone
+    /// down.
     fn emit(&self) -> Result<Following_Data, Unobserved> {
         let breaking = Connection::holding(&self.session_id.0);
         match rollout::follow(
             &self.transcripts.0,
             &self.session_id.0,
             self.offset,
+            super::duration(&self.milliseconds),
             breaking.as_ref().map(|breaking| breaking.as_fd()),
         ) {
-            Ok(Some(followed)) => Ok(Following_Data::Followed(Following_Data_Followed_Data {
-                event_vector: followed.events,
-                offset: followed.offset,
-            })),
-            Ok(None) => Err(Unobserved::Unanswered),
+            Ok(rollout::Watched::Grown(followed)) => {
+                Ok(Following_Data::Followed(Following_Data_Followed_Data {
+                    event_vector: followed.events,
+                    offset: followed.offset,
+                }))
+            }
+            Ok(rollout::Watched::Quiet) => Ok(Following_Data::Quiet),
+            Ok(rollout::Watched::Broken) => Err(Unobserved::Unanswered),
             Err(error) => Ok(Following_Data::Unfollowed(i64::from(
                 error.raw_os_error().unwrap_or(0),
             ))),

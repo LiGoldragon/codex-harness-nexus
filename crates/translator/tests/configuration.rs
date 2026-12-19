@@ -1,10 +1,12 @@
 #![cfg(feature = "text")]
-//! The tool that writes the Nexus's Matrix file: the archive it writes is the
-//! one the Nexus reads.
+//! The tool that writes the Nexus's first Matrix file: the archive it writes
+//! is the one the Nexus reads, and it writes none where one is there.
 
-use capsule::signal::{Latest, Model, ModelId, QuintupleEffort, SextupleEffort};
+use capsule::signal::{
+    Latest, Latests, Milliseconds, Model, ModelId, QuintupleEffort, SextupleEffort,
+};
 use codex_harness::matrix::Configuration;
-use codex_harness::signal::Server;
+use codex_harness::signal::{Server, Socket};
 use codex_harness_nexus_wire::matrix_file::MatrixFile;
 use harness::{SessionId, Transcripts};
 use std::process::Command;
@@ -41,9 +43,13 @@ fn latest(model: Model, id: &str) -> Latest {
 
 fn configuration() -> Configuration {
     Configuration {
-        server: Server("/run/codex.sock".into()),
+        server: Server {
+            socket: Socket("/run/codex.sock".into()),
+            milliseconds: Milliseconds(60_000),
+        },
         transcripts: Transcripts("/home/li/.codex/sessions".into()),
-        latest_vector: vec![
+        milliseconds: Milliseconds(45_000),
+        latests: Latests(vec![
             latest(Model::Fable(QuintupleEffort::Low), "claude-fable-5-2"),
             latest(Model::Opus(QuintupleEffort::Medium), "claude-opus-5-5"),
             latest(Model::Sonnet(QuintupleEffort::High), "claude-sonnet-5-5"),
@@ -52,7 +58,7 @@ fn configuration() -> Configuration {
             latest(Model::Sol(SextupleEffort::Ultra), "gpt-6.2-sol"),
             latest(Model::Luna(QuintupleEffort::ExtraHigh), "gpt-6-luna"),
             latest(Model::Terra(SextupleEffort::Low), "gpt-6.1-terra"),
-        ],
+        ]),
     }
 }
 
@@ -62,7 +68,7 @@ fn the_file_it_writes_is_the_matrix_the_nexus_reads() {
     let file = directory.join(codex_harness_nexus_wire::MATRIX_FILE_NAME);
     let output = tool(&[
         file.to_str().expect("path"),
-        &format!("{{ /run/codex.sock /home/li/.codex/sessions {EVERY_LATEST} }}"),
+        &format!("{{ {{ /run/codex.sock 60000 }} /home/li/.codex/sessions {EVERY_LATEST} 45000 }}"),
     ]);
     assert!(output.status.success(), "{output:?}");
     let matrix = MatrixFile::at(&file).read().expect("the archive");
@@ -78,24 +84,31 @@ fn the_file_it_writes_is_the_matrix_the_nexus_reads() {
 }
 
 #[test]
-fn a_file_that_is_there_keeps_its_sessions_and_has_its_configuration_replaced() {
+fn a_file_that_is_there_is_refused_and_left_as_it_is() {
     let directory = directory("kept");
     let path = directory.join(codex_harness_nexus_wire::MATRIX_FILE_NAME);
     let file = MatrixFile::at(&path);
     let mut kept = codex_harness_nexus_wire::matrix_file::Matrix::of(configuration());
     kept.resets.0.push(SessionId("019b2f6e".into()));
     file.write(&kept).expect("a file");
+    let before = std::fs::read(&path).expect("the file");
     let output = tool(&[
         path.to_str().expect("path"),
-        &format!("{{ /run/other.sock /other/sessions {EVERY_LATEST} }}"),
+        &format!("{{ {{ /run/other.sock 5000 }} /other/sessions {EVERY_LATEST} 5000 }}"),
     ]);
-    assert!(output.status.success(), "{output:?}");
-    let matrix = file.read().expect("the archive");
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(std::fs::read(&path).expect("the file"), before);
+    // A file of any other format is refused all the same.
+    std::fs::write(&path, b"an earlier format").expect("written");
+    let output = tool(&[
+        path.to_str().expect("path"),
+        &format!("{{ {{ /run/codex.sock 60000 }} /sessions {EVERY_LATEST} 60000 }}"),
+    ]);
+    assert!(!output.status.success(), "{output:?}");
     assert_eq!(
-        matrix.configuration.server,
-        Server("/run/other.sock".into())
+        std::fs::read(&path).expect("the file"),
+        b"an earlier format"
     );
-    assert_eq!(matrix.resets, kept.resets);
     let _ = std::fs::remove_dir_all(directory);
 }
 
@@ -105,16 +118,16 @@ fn a_configuration_may_hold_a_latest_for_some_models_and_one_for_a_variant_at_mo
     let file = directory.join(codex_harness_nexus_wire::MATRIX_FILE_NAME);
     let output = tool(&[
         file.to_str().expect("path"),
-        "{ /run/codex.sock /sessions [ { Haiku.Low claude-haiku-5-5 } { Astra.Low gpt-6.2-astra } { Astra.Ultra gpt-6.3-astra } ] }",
+        "{ { /run/codex.sock 60000 } /sessions [ { Haiku.Low claude-haiku-5-5 } { Astra.Low gpt-6.2-astra } { Astra.Ultra gpt-6.3-astra } ] 60000 }",
     ]);
     assert!(output.status.success(), "{output:?}");
     let matrix = MatrixFile::at(&file).read().expect("the archive");
     assert_eq!(
-        matrix.configuration.latest_vector,
-        vec![
+        matrix.configuration.latests,
+        Latests(vec![
             latest(Model::Haiku(QuintupleEffort::Low), "claude-haiku-5-5"),
             latest(Model::Astra(SextupleEffort::Ultra), "gpt-6.3-astra"),
-        ]
+        ])
     );
     let _ = std::fs::remove_dir_all(directory);
 }
@@ -125,15 +138,22 @@ fn what_is_not_a_configuration_writes_nothing() {
     let file = directory.join(codex_harness_nexus_wire::MATRIX_FILE_NAME);
     let output = tool(&[
         file.to_str().expect("path"),
-        "{ /run/codex.sock /sessions [ Haiku ] }",
+        "{ { /run/codex.sock 60000 } /sessions [ Haiku ] 60000 }",
     ]);
     assert!(!output.status.success());
-    // A Latest of the old form, a variant and an id alone, is not one.
+    // A configuration of the 1.1 form, its Server a bare socket and no
+    // times given, is not one: every value is given here.
     let old = tool(&[
         file.to_str().expect("path"),
-        "{ /run/codex.sock /sessions [ Haiku.claude-haiku-5-5 ] }",
+        "{ /run/codex.sock /sessions [ { Haiku.Low claude-haiku-5-5 } ] }",
     ]);
     assert!(!old.status.success());
+    // Nor one that leaves out the Follow time.
+    let untimed = tool(&[
+        file.to_str().expect("path"),
+        "{ { /run/codex.sock 60000 } /sessions [ { Haiku.Low claude-haiku-5-5 } ] }",
+    ]);
+    assert!(!untimed.status.success());
     assert!(!file.exists());
     assert!(!tool(&[]).status.success());
     let _ = std::fs::remove_dir_all(directory);

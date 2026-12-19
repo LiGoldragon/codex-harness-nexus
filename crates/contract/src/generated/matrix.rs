@@ -16,7 +16,8 @@ extern crate alloc;
 pub struct Configuration {
     pub server: super::signal::Server,
     pub transcripts: harness::Transcripts,
-    pub latest_vector: alloc::vec::Vec<capsule::signal::Latest>,
+    pub latests: capsule::signal::Latests,
+    pub milliseconds: capsule::signal::Milliseconds,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -33,7 +34,7 @@ pub struct Sessions(pub alloc::vec::Vec<Kept>);
 )]
 pub struct Kept {
     pub observed: super::signal::Observed,
-    pub server: super::signal::Server,
+    pub socket: super::signal::Socket,
     pub directory: capsule::signal::Directory,
     pub offset: harness::Offset,
     pub work_id_vector: alloc::vec::Vec<harness::WorkId>,

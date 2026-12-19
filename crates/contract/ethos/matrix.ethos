@@ -1,10 +1,10 @@
 Matrix
-[ signal:[ Server Observed ]
+[ signal:[ Socket Server Observed ]
   :harness:[ SessionId Transcripts Offset WorkId ]
-  :capsule:signal:[ Latest Directory ] ]
-[ Configuration.{ Server Transcripts ⟦ Latest ⟧ }
+  :capsule:signal:[ Latests Directory Milliseconds ] ]
+[ Configuration.{ Server Transcripts Latests Milliseconds }
   Sessions.⟦ Kept ⟧
-  Kept.{ Observed Server Directory Offset ⟦ WorkId ⟧ }
+  Kept.{ Observed Socket Directory Offset ⟦ WorkId ⟧ }
   Resets.⟦ SessionId ⟧ ]
 []
 []

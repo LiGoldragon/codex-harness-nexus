@@ -17,6 +17,7 @@ pub enum Set {
     Server(super::signal::Server),
     Transcripts(harness::Transcripts),
     Latest(capsule::signal::Latest),
+    FollowTime(capsule::signal::Milliseconds),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -35,6 +36,7 @@ pub enum Input {
 )]
 pub enum Output {
     Configured(Set),
+    Unconfigured,
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -61,7 +63,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-5939037170463980904i64),
+    ::signal::ContractDigest(-7074325273844988105i64),
     &[super::signal::DIGEST, ::harness::DIGEST, ::capsule::signal::DIGEST],
 );
 #[rustfmt::skip]

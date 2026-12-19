@@ -1,14 +1,20 @@
-//! The one lasting connection to each Codex Server: a WebSocket over its Unix
-//! socket, opened on the first emission that needs it, `initialize`d once and
-//! kept open. A thread stays loaded on Codex's server only while some
-//! connection subscribes to it, so the connection that started a thread is the
-//! one that must outlast it.
+//! The one lasting connection to each Codex socket: a WebSocket over the
+//! Unix socket, opened on the first emission that needs it, `initialize`d
+//! once and kept open. A thread stays loaded on Codex's server only while
+//! some connection subscribes to it, so the connection that started a thread
+//! is the one that must outlast it.
 //!
 //! Each request is written under a number of its own and waits for the answer
-//! of that number; a thread of its own reads every frame, hands each answer to
-//! its waiter, answers each ping, and drops every notification and every
-//! request the server makes. When the connection breaks, every waiter is
-//! told, and the next emission opens a new one.
+//! of that number for the Server's time at most: one that outlasts it is
+//! unanswered, as the call may have been made. A thread of its own reads
+//! every frame, hands each answer to its waiter, answers each ping, drops
+//! every notification, and declines at once every request the server makes,
+//! an approval among them, so no turn waits on an answer no one gives. When
+//! the connection breaks, every waiter is told, and the next emission opens a
+//! new one.
+//!
+//! No lock is held while a connection opens: one socket that hangs holds no
+//! emission to another back. Opening is bounded by the Server's time too.
 //!
 //! Each thread Codex loaded for a connection, started or resumed on it, is
 //! held by that connection until Codex lets it go. What a connection holds
@@ -17,14 +23,32 @@
 //! wait on it beside the rollout.
 
 use super::framing::{self, Received};
+use crate::signal::Server;
 use nexus::{Rejection, Unobserved};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{PipeReader, PipeWriter};
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
+
+/// How a request of the server's is declined: JSON-RPC's code for a method
+/// the client does not answer. Codex reads any error answer to an approval
+/// as the approval denied.
+const DECLINED: i64 = -32601;
+
+/// How long a call to the Server may take: its Milliseconds.
+fn time_of(server: &Server) -> Duration {
+    super::duration(&server.milliseconds)
+}
+
+/// The time as a socket's timeout: a socket takes no zero one, and a time of
+/// zero is still kept by the wait for the answer.
+fn socket_timeout(time: Duration) -> Option<Duration> {
+    Some(time).filter(|time| !time.is_zero())
+}
 
 /// Why a request had no answer to read.
 #[derive(Debug, PartialEq, Eq)]
@@ -74,11 +98,13 @@ fn holding() -> MutexGuard<'static, HashMap<String, Arc<PipeReader>>> {
     locked(HOLDING.get_or_init(Default::default))
 }
 
-/// What Codex answers a request with: its number, and its result or its
-/// error. A notification and a request of the server's carry a `method`.
+/// What Codex sends: an answer carries the number of its request, and its
+/// result or its error; a notification carries a `method`; a request of the
+/// server's carries both a `method` and an id of its own, which may be a
+/// number or a string.
 #[derive(Deserialize)]
 struct Incoming {
-    id: Option<u64>,
+    id: Option<Value>,
     method: Option<String>,
     #[serde(default)]
     result: Option<Value>,
@@ -95,37 +121,50 @@ fn locked<Held>(mutex: &Mutex<Held>) -> MutexGuard<'_, Held> {
 }
 
 impl Connection {
-    /// The connection to the Server, opened and initialized, and kept: the
-    /// one that is open, or a new one when there is none.
-    pub fn to(server: &str) -> Result<Arc<Self>, Failure> {
+    /// The connection to the Server's socket, opened and initialized, and
+    /// kept: the one that is open, or a new one when there is none. The
+    /// connections are looked up under a lock that is not held while one
+    /// opens.
+    pub fn to(server: &Server) -> Result<Arc<Self>, Failure> {
         static OPEN: OnceLock<Mutex<HashMap<String, Arc<Connection>>>> = OnceLock::new();
-        let mut open = locked(OPEN.get_or_init(Default::default));
-        if let Some(held) = open.get(server) {
-            if !locked(&held.pending).broken {
-                return Ok(Arc::clone(held));
-            }
+        let open = OPEN.get_or_init(Default::default);
+        let socket = &server.socket.0;
+        let unbroken = |held: Option<&Arc<Connection>>| {
+            held.filter(|held| !locked(&held.pending).broken)
+                .map(Arc::clone)
+        };
+        if let Some(held) = unbroken(locked(open).get(socket)) {
+            return Ok(held);
         }
-        let connection = Self::opened(server)?;
-        open.insert(server.to_owned(), Arc::clone(&connection));
+        let connection = Self::opened(socket, time_of(server))?;
+        let mut open = locked(open);
+        // Another emission opened one meanwhile: that one is kept, and this
+        // one, which holds no thread, is closed.
+        if let Some(held) = unbroken(open.get(socket)) {
+            connection.close();
+            return Ok(held);
+        }
+        open.insert(socket.to_owned(), Arc::clone(&connection));
         Ok(connection)
     }
 
-    /// A request made on the connection to the Server, and its answer read.
-    pub fn request(server: &str, method: &str, params: Value) -> Result<Value, Failure> {
-        Self::to(server)?.call(method, params)
+    /// A request made on the connection to the Server, and its answer read
+    /// within the Server's time.
+    pub fn request(server: &Server, method: &str, params: Value) -> Result<Value, Failure> {
+        Self::to(server)?.call(method, params, time_of(server))
     }
 
     /// A request that loads a thread, made on the connection to the Server:
     /// where Codex answers it, the thread `loaded` reads from the answer is
     /// held by that connection from now.
     pub fn loading(
-        server: &str,
+        server: &Server,
         method: &str,
         params: Value,
         loaded: impl FnOnce(&Value) -> Option<String>,
     ) -> Result<Value, Failure> {
         let connection = Self::to(server)?;
-        let answer = connection.call(method, params)?;
+        let answer = connection.call(method, params, time_of(server))?;
         if let Some(thread) = loaded(&answer) {
             holding().insert(thread, Arc::clone(&connection.breaking));
         }
@@ -135,7 +174,7 @@ impl Connection {
     /// A request that lets a thread go, made on the connection to the Server:
     /// where Codex answers it, no connection holds the thread any more.
     pub fn letting_go(
-        server: &str,
+        server: &Server,
         method: &str,
         params: Value,
         thread: &str,
@@ -151,13 +190,23 @@ impl Connection {
         holding().get(thread).cloned()
     }
 
-    fn opened(server: &str) -> Result<Arc<Self>, Failure> {
-        let mut stream = UnixStream::connect(server).map_err(|_| Failure::unadmitted())?;
+    /// A connection to the socket, upgraded and initialized within the time:
+    /// every read and write of the opening is bounded by it, and the
+    /// connection's reader reads without a bound once it is open.
+    fn opened(socket: &str, time: Duration) -> Result<Arc<Self>, Failure> {
+        let mut stream = UnixStream::connect(socket).map_err(|_| Failure::unadmitted())?;
+        stream
+            .set_read_timeout(socket_timeout(time))
+            .and_then(|()| stream.set_write_timeout(socket_timeout(time)))
+            .map_err(|_| Failure::unadmitted())?;
         framing::send(&mut stream, framing::upgrade_request().as_bytes())
             .map_err(|_| Failure::unadmitted())?;
         if !framing::upgraded(&mut stream).map_err(|_| Failure::unadmitted())? {
             return Err(Failure::unadmitted());
         }
+        stream
+            .set_read_timeout(None)
+            .map_err(|_| Failure::unadmitted())?;
         let reading = stream.try_clone().map_err(|_| Failure::unadmitted())?;
         let (breaking, unbroken) = std::io::pipe().map_err(|_| Failure::unadmitted())?;
         let connection = Arc::new(Self {
@@ -172,20 +221,33 @@ impl Connection {
         });
         let reader = Arc::clone(&connection);
         std::thread::spawn(move || reader.read(reading));
-        connection.call(
-            "initialize",
-            json!({ "clientInfo": {
-                "name": "codex-harness-nexus",
-                "version": env!("CARGO_PKG_VERSION"),
-            } }),
-        )?;
-        connection.notify("initialized")?;
+        let initialized = connection
+            .call(
+                "initialize",
+                json!({ "clientInfo": {
+                    "name": "codex-harness-nexus",
+                    "version": env!("CARGO_PKG_VERSION"),
+                } }),
+                time,
+            )
+            .and_then(|_| connection.notify("initialized"));
+        // Opened but not initialized: the emission's own request was never
+        // written, so nothing was done.
+        if initialized.is_err() {
+            connection.close();
+            return Err(Failure::unadmitted());
+        }
         Ok(connection)
     }
 
+    /// The connection shut down: its reader ends, and tells every waiter.
+    fn close(&self) {
+        let _ = locked(&self.writer).shutdown(std::net::Shutdown::Both);
+    }
+
     /// The request written under a number of its own, and its answer waited
-    /// for.
-    fn call(&self, method: &str, params: Value) -> Result<Value, Failure> {
+    /// for within the time: one that outlasts it is unanswered.
+    fn call(&self, method: &str, params: Value, time: Duration) -> Result<Value, Failure> {
         let (sender, receiver) = channel();
         let id = {
             let mut pending = locked(&self.pending);
@@ -202,24 +264,35 @@ impl Connection {
         } else {
             json!({ "id": id, "method": method, "params": params })
         };
-        if self.write(&message, id as u32).is_err() {
+        if self.write(&message, id as u32, time).is_err() {
             locked(&self.pending).waiting.remove(&id);
             return Err(Failure::unanswered());
         }
-        receiver
-            .recv()
-            .unwrap_or_else(|_| Err(Failure::unanswered()))
+        match receiver.recv_timeout(time) {
+            Ok(reply) => reply,
+            Err(RecvTimeoutError::Timeout) => {
+                locked(&self.pending).waiting.remove(&id);
+                Err(Failure::unanswered())
+            }
+            Err(RecvTimeoutError::Disconnected) => Err(Failure::unanswered()),
+        }
     }
 
     /// A notification, which no answer follows.
     fn notify(&self, method: &str) -> Result<(), Failure> {
-        self.write(&json!({ "method": method }), 0)
+        self.write(&json!({ "method": method }), 0, Duration::ZERO)
             .map_err(|_| Failure::unanswered())
     }
 
-    fn write(&self, message: &Value, mask: u32) -> std::io::Result<()> {
+    /// One message written whole, within the time where there is one: a
+    /// socket that takes nothing for that long is not waited on.
+    fn write(&self, message: &Value, mask: u32, time: Duration) -> std::io::Result<()> {
         let frame = framing::client_text(&message.to_string(), mask.to_be_bytes());
-        framing::send(&mut *locked(&self.writer), &frame)
+        let mut writer = locked(&self.writer);
+        if let Some(timeout) = socket_timeout(time) {
+            writer.set_write_timeout(Some(timeout))?;
+        }
+        framing::send(&mut *writer, &frame)
     }
 
     /// Reads every frame of the connection until it ends, then tells every
@@ -249,13 +322,18 @@ impl Connection {
         locked(&self.unbroken).take();
     }
 
-    /// One message read: an answer goes to its waiter; anything else is
-    /// dropped.
+    /// One message read: an answer goes to its waiter; a request of the
+    /// server's is declined at once; a notification is dropped.
     fn answered(&self, text: &str) {
         let Ok(incoming) = serde_json::from_str::<Incoming>(text) else {
             return;
         };
-        let (Some(id), None) = (incoming.id, incoming.method) else {
+        let id = match (incoming.id, incoming.method) {
+            (Some(id), Some(_)) => return self.decline(id),
+            (Some(id), None) => id,
+            (None, _) => return,
+        };
+        let Some(id) = id.as_u64() else {
             return;
         };
         let reply = match incoming.error {
@@ -265,5 +343,15 @@ impl Connection {
         if let Some(waiter) = locked(&self.pending).waiting.remove(&id) {
             let _ = waiter.send(reply);
         }
+    }
+
+    /// A request of the server's, an approval among them, declined: what
+    /// Codex asked is not done, and the turn that asked goes on.
+    fn decline(&self, id: Value) {
+        let declined = json!({ "id": id, "error": {
+            "code": DECLINED,
+            "message": "the Codex Harness Nexus answers no request of the server's",
+        } });
+        let _ = self.write(&declined, 0, Duration::ZERO);
     }
 }
