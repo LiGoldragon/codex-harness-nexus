@@ -32,6 +32,7 @@ Signal
   Failed.{ SessionId Failure }
   Unknown
   Down
+  Unlaunchable
   Refused.Integer
   Unobserved ]
 [ Server.String

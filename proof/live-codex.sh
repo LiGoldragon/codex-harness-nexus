@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The live proof of the Codex Harness Nexus 1.0.0, on a Codex app-server of its own.
+# The live proof of the Codex Harness Nexus 1.1.0, on a Codex app-server of its own.
 #
 #   proof/live-codex.sh <bin-dir> [<directory>]
 #
@@ -16,6 +16,10 @@
 # a Codex home, its auth.json alone is copied into the private home (removed
 # with it on exit), so the model answers and the quota is read; nothing of
 # that home is changed.
+# The configuration holds a Latest for every model but Luna: a Start of Luna
+# is answered Unlaunchable, and keeps nothing. Astra's Latest is written at
+# Low, then replaced by a Configure.Latest written at Medium; the thread, started
+# at Astra.Low, runs on the id of the replacement (a rollout shows it, logged in).
 # On exit, whatever happened, the pair and the app-server are stopped.
 set -euo pipefail
 
@@ -72,7 +76,7 @@ done
 
 transcripts=$CODEX_HOME/sessions
 "$bin/codex-harness-configuration" "$state_place/codex-harness-matrix.signal" \
-  "{ $socket $transcripts [ Fable.claude-fable-5-2 Opus.claude-opus-5-5 Sonnet.claude-sonnet-5-5 Haiku.claude-haiku-5-5 Astra.gpt-5.5 Sol.gpt-5.5 Luna.gpt-5.5 Terra.gpt-5.5 ] }"
+  "{ $socket $transcripts [ { Fable.Low claude-fable-5-2 } { Opus.Low claude-opus-5-5 } { Sonnet.Low claude-sonnet-5-5 } { Haiku.Low claude-haiku-5-5 } { Astra.Low gpt-5.5 } { Sol.Low gpt-5.5 } { Terra.Low gpt-5.5 } ] }"
 place="{ $place_name $runtime_place $state_place }"
 "$bin/codex-harness-pair" "$place" "$bin/codex-harness-nexus" "$bin/codex-harness-translator" \
   70000 8388608 25 1048576 64 >"$base/pair.log" 2>&1 &
@@ -86,7 +90,8 @@ done
 
 ask codex-harness-meta "Configure.Server.$socket"
 ask codex-harness-meta "Configure.Transcripts.$transcripts"
-ask codex-harness-meta "Configure.Latest.Astra.${CODEX_ASTRA_ID:-gpt-6.3-astra}"
+astra_id=${CODEX_ASTRA_ID:-gpt-6.3-astra}
+ask codex-harness-meta "Configure.Latest.{ Astra.Medium $astra_id }"
 
 "$bin/codex-harness" Subscribe >"$base/subscribe.log" 2>&1 &
 subscribe_pid=$!
@@ -96,6 +101,11 @@ ask codex-harness "Start.{ { Proof Somatic.Code } Astra.Low $directory }"
 session=${reply#Started.}
 ask codex-harness List
 [[ $reply == *"$session"* && $reply == *Up* ]] || { echo "the thread is not listed up" >&2; exit 1; }
+# A model with no Latest is not launched, and nothing is kept for it.
+ask codex-harness "Start.{ { Proof Somatic.Code } Luna.Low $directory }"
+[[ $reply == Unlaunchable ]] || { echo "a Start of a model with no Latest was not Unlaunchable" >&2; exit 1; }
+ask codex-harness List
+[[ $(grep -o 'Somatic.Code' <<<"$reply" | wc -l) -eq 1 ]] || { echo "the Unlaunchable Start kept a session" >&2; exit 1; }
 ask codex-harness "Send.{ $session Notice.«The fix is landed. Answer with the one word: ready» }"
 if [[ -n ${CODEX_LOGIN_FROM:-} ]]; then
   # Logged in, the turn runs: wait until Subscribe tells it rested.
@@ -106,6 +116,12 @@ if [[ -n ${CODEX_LOGIN_FROM:-} ]]; then
   done
   [[ -n $rested ]] || { echo "the turn did not end" >&2; cat "$base/subscribe.log" >&2; exit 1; }
   say "the turn ended: Subscribe told Flowing.Rested"
+fi
+if [[ -n ${CODEX_LOGIN_FROM:-} ]]; then
+  # The thread ran on the Latest of its variant, whatever the effort it was started at.
+  rollouts=$(grep -rl "$astra_id" "$transcripts" 2>/dev/null | wc -l)
+  say "rollouts that name $astra_id: $rollouts"
+  [[ $rollouts -ge 1 ]] || { echo "no rollout names $astra_id" >&2; exit 1; }
 fi
 ask codex-harness "Interrupt.$session"
 ask codex-harness "HarnessReset.$session"

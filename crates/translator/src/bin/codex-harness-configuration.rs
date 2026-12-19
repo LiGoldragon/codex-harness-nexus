@@ -2,9 +2,11 @@
 //!
 //! `codex-harness-configuration <file> '<Configuration datom>'`, for example
 //! `codex-harness-configuration ~/.local/state/nexus/main/codex-harness-matrix.signal
-//! '{ /run/user/1000/codex.sock /home/li/.codex/sessions [ Fable.claude-fable-5-2 … Terra.gpt-6.1-terra ] }'`,
-//! the Server, the transcripts, and one Latest for every Model. A file that
-//! is there keeps the sessions it holds: only its configuration is replaced.
+//! '{ /run/user/1000/codex.sock /home/li/.codex/sessions [ { Fable.Low claude-fable-5-2 } … { Terra.Low gpt-6.1-terra } ] }'`,
+//! the Server, the transcripts, and the Latests, each a model at any one of
+//! its efforts and its id, one for a model's variant at most (the last
+//! written stands); a model with none is not launched. A file that is there
+//! keeps the sessions it holds: only its configuration is replaced.
 //! The file is written whole, beside itself and then renamed over it.
 use codex_harness::matrix::Configuration;
 use codex_harness_nexus_wire::matrix_file::{Matrix, MatrixFile};
@@ -21,13 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|error| format!("not a Configuration: {error:?}"))?;
     let file = MatrixFile::at(path);
     let matrix = if file.exists() {
-        Matrix {
-            configuration,
-            ..file.read()?
-        }
+        file.read()?.with_configuration(configuration)
     } else {
         Matrix::of(configuration)
     };
-    file.write(&file.complete(matrix)?)?;
+    file.write(&matrix)?;
     Ok(())
 }

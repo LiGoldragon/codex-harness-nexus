@@ -490,16 +490,13 @@ impl<Carrying: Emitter> Codex<Carrying> {
         }
     }
 
-    /// A session's Server, Model and the id its Model is started with: what an
-    /// emission for it carries; `Unknown` where the session is not kept.
+    /// A session's Server, Model and the id its Model is started with, if its
+    /// Model has a Latest: what an emission for it carries; `Unknown` where
+    /// the session is not kept.
     fn placed(&self, session: &SessionId) -> Result<Placed, Output> {
         let working = self.working();
         let kept = working.kept(session).ok_or(Output::Unknown)?;
-        let model_id = working
-            .matrix
-            .model_id(&kept.observed.model)
-            .expect("a complete configuration holds a Latest for every Model")
-            .clone();
+        let model_id = working.matrix.model_id(&kept.observed.model).cloned();
         Ok(Placed {
             server: kept.server.clone(),
             model: kept.observed.model.clone(),
@@ -541,9 +538,19 @@ impl<Carrying: Emitter> Codex<Carrying> {
 struct Placed {
     server: Server,
     model: Model,
-    model_id: capsule::signal::ModelId,
+    /// The Latest of the Model's variant; none, and the session is not
+    /// launched again, `Unlaunchable`.
+    model_id: Option<capsule::signal::ModelId>,
     state: State,
     presence: Presence,
+}
+
+impl Placed {
+    /// The id the session's Model is launched with, or `Unlaunchable`,
+    /// before any emission is made.
+    fn launchable(&self) -> Result<capsule::signal::ModelId, Output> {
+        self.model_id.clone().ok_or(Output::Unlaunchable)
+    }
 }
 
 /// The public signal: each input is its emissions, in order, and the first
@@ -555,8 +562,8 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
             let model_id = working
                 .matrix
                 .model_id(&start.model)
-                .expect("a complete configuration holds a Latest for every Model")
-                .clone();
+                .cloned()
+                .ok_or(Output::Unlaunchable)?;
             (working.matrix.configuration.server.clone(), model_id)
         };
         let session = match self.emitted(Emission::ThreadStart(ThreadStart_Data {
@@ -614,11 +621,12 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
 
     fn resume(&self, session: &SessionId) -> Result<(), Output> {
         let placed = self.placed(session)?;
+        let model_id = placed.launchable()?;
         match self.emitted(Emission::ThreadResume(ThreadResume_Data {
             server: placed.server,
             session_id: session.clone(),
             model: placed.model,
-            model_id: placed.model_id,
+            model_id,
         }))? {
             Resuming_Data::Resumed => {}
             Resuming_Data::Unresumed(code) => return Err(Output::Refused(code)),
@@ -634,16 +642,12 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
 
     fn harness_reset(&self, session: &SessionId) -> Result<(), Output> {
         let placed = self.placed(session)?;
+        let model_id = placed.launchable()?;
         if placed.presence == Presence::Down {
             return Ok(());
         }
         if placed.state.resettable() {
-            return self.reset(
-                placed.server,
-                session.clone(),
-                placed.model,
-                placed.model_id,
-            );
+            return self.reset(placed.server, session.clone(), placed.model, model_id);
         }
         let mut working = self.working();
         if !working.matrix.resets.0.contains(session) {
@@ -1014,31 +1018,55 @@ mod tests {
     }
 
     fn latest(model: &Model, id: &str) -> Latest {
-        let id = ModelId(id.into());
-        match model {
-            Model::Fable(_) => Latest::Fable(id),
-            Model::Opus(_) => Latest::Opus(id),
-            Model::Sonnet(_) => Latest::Sonnet(id),
-            Model::Haiku(_) => Latest::Haiku(id),
-            Model::Astra(_) => Latest::Astra(id),
-            Model::Sol(_) => Latest::Sol(id),
-            Model::Luna(_) => Latest::Luna(id),
-            Model::Terra(_) => Latest::Terra(id),
+        Latest {
+            model: model.clone(),
+            model_id: ModelId(id.into()),
         }
+    }
+
+    /// Every variant of Model, each at its lowest effort.
+    fn every_model() -> Vec<Model> {
+        vec![
+            Model::Fable(QuintupleEffort::Low),
+            Model::Opus(QuintupleEffort::Low),
+            Model::Sonnet(QuintupleEffort::Low),
+            Model::Haiku(QuintupleEffort::Low),
+            Model::Astra(SextupleEffort::Low),
+            Model::Sol(SextupleEffort::Low),
+            Model::Luna(QuintupleEffort::Low),
+            Model::Terra(SextupleEffort::Low),
+        ]
     }
 
     fn configuration() -> Configuration {
         Configuration {
             server: server("/run/codex.sock"),
             transcripts: Transcripts("/sessions".into()),
-            latest_vector: capsule::EVERY_MODEL
+            latest_vector: every_model()
                 .iter()
                 .map(|model| latest(model, &format!("{model:?}-id")))
                 .collect(),
         }
     }
 
+    /// A configuration that holds no Latest for Luna.
+    fn configuration_without_luna() -> Configuration {
+        let mut configuration = configuration();
+        configuration
+            .latest_vector
+            .retain(|held| !matches!(held.model, Model::Luna(_)));
+        configuration
+    }
+
     fn fixture(label: &str, answers: Vec<Result<Outcome, Unobserved>>) -> Fixture {
+        fixture_of(label, answers, configuration())
+    }
+
+    fn fixture_of(
+        label: &str,
+        answers: Vec<Result<Outcome, Unobserved>>,
+        configuration: Configuration,
+    ) -> Fixture {
         let state =
             std::env::temp_dir().join(format!("codex-daemon-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&state);
@@ -1050,7 +1078,7 @@ mod tests {
             follows: Mutex::new(follows),
         });
         let codex = Codex::new(
-            Matrix::of(configuration()),
+            Matrix::of(configuration),
             MatrixFile::in_state(&state),
             Arc::clone(&scripted),
             admission(),
@@ -1167,6 +1195,89 @@ mod tests {
         assert_eq!(kept, fixture.codex.matrix());
         assert_eq!(kept.sessions.0[0].server, server("/run/codex.sock"));
         assert_eq!(kept.sessions.0[0].directory, Directory("/work".into()));
+    }
+
+    #[test]
+    fn a_start_of_a_model_with_no_latest_is_unlaunchable_and_makes_no_emission() {
+        let fixture = fixture_of("unlaunchable-start", vec![], configuration_without_luna());
+        assert_eq!(
+            Input::Start(Start_Data {
+                model: Model::Luna(QuintupleEffort::Medium),
+                ..start()
+            })
+            .answer(&fixture.codex),
+            Output::Unlaunchable
+        );
+        assert!(fixture.scripted.asked().is_empty());
+        assert!(fixture.scripted.follows().is_empty());
+        assert!(fixture.codex.observed().is_empty());
+        // The other models are launched all the same.
+        let other = fixture_of(
+            "launchable-start",
+            vec![started("s1")],
+            configuration_without_luna(),
+        );
+        assert_eq!(
+            Input::Start(start()).answer(&other.codex),
+            Output::Started(session("s1"))
+        );
+    }
+
+    #[test]
+    fn a_resume_or_a_harness_reset_of_a_model_with_no_latest_is_unlaunchable_and_makes_no_emission()
+    {
+        let fixture = fixture_of("unlaunchable-kept", vec![], configuration_without_luna());
+        // A session adopted, whose model has no Latest: kept, Down, followed
+        // once, and never launched.
+        Input::Adopt(Adopt_Data {
+            session_id: session("old"),
+            thread_name: thread_name(),
+            model: Model::Luna(QuintupleEffort::High),
+            directory: Directory("/work".into()),
+        })
+        .answer(&fixture.codex);
+        for input in [
+            Input::Resume(session("old")),
+            Input::HarnessReset(session("old")),
+        ] {
+            assert_eq!(input.answer(&fixture.codex), Output::Unlaunchable);
+        }
+        assert!(fixture.scripted.asked().is_empty());
+        assert!(fixture.codex.matrix().resets.0.is_empty());
+        assert_eq!(fixture.codex.observed()[0].presence, Presence::Down);
+    }
+
+    #[test]
+    fn a_configure_makes_a_model_launchable_at_whatever_effort_it_is_written() {
+        let fixture = fixture_of(
+            "launchable-after",
+            vec![started("s1")],
+            configuration_without_luna(),
+        );
+        let model = Model::Luna(QuintupleEffort::Max);
+        assert_eq!(
+            Input::Start(Start_Data {
+                model: model.clone(),
+                ..start()
+            })
+            .answer(&fixture.codex),
+            Output::Unlaunchable
+        );
+        codex_harness::meta::Answerable::answer(
+            &codex_harness::meta::Input::Configure(Set::Latest(latest(
+                &Model::Luna(QuintupleEffort::Low),
+                "gpt-6-luna",
+            ))),
+            &fixture.codex,
+        );
+        assert_eq!(
+            Input::Start(Start_Data { model, ..start() }).answer(&fixture.codex),
+            Output::Started(session("s1"))
+        );
+        let Emission::ThreadStart(emitted) = &fixture.scripted.asked()[0] else {
+            panic!("a thread starts");
+        };
+        assert_eq!(emitted.model_id, ModelId("gpt-6-luna".into()));
     }
 
     #[test]
@@ -1746,6 +1857,7 @@ mod tests {
                 &fixture.codex,
             )
         };
+        // Held at Low; written at Medium: the Latest of the variant is replaced.
         let replacement = latest(&astra(), "gpt-6.4-astra");
         assert_eq!(
             configure(Set::Latest(replacement.clone())),
@@ -1807,7 +1919,7 @@ mod tests {
         });
         eventually("its next Follow", || fixture.scripted.follows().len() == 2);
         let matrix = MatrixFile::in_state(&fixture.state)
-            .read_complete()
+            .open()
             .expect("a Matrix");
         let (_followed, follows) = channel();
         let again = Arc::new(Scripted {

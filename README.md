@@ -1,10 +1,11 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.0.0: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.1.0: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
-the only part to speak to Codex's socket and to read its transcripts. Drawn
-whole from Notion codex-harness-nexus 1.1.0; nothing of the earlier version
-is kept.
+the only part to speak to Codex's socket and to read its transcripts. From
+Notion codex-harness-nexus 1.2.0, which follows the Capsule's Latest as
+capsule-nexus 1.5.0 declares it (1.0.0 was drawn whole from 1.1.0 of the
+Notion; see UPGRADES.md).
 
 ## By hand
 
@@ -53,8 +54,19 @@ codex-harness-meta 'Configure.Server./example/run/codex.sock'
 Configured.Server./example/run/codex.sock
 codex-harness-meta 'Configure.Transcripts./example/codex/sessions'
 Configured.Transcripts./example/codex/sessions
-codex-harness-meta 'Configure.Latest.Astra.gpt-6.4-astra'
-Configured.Latest.Astra.gpt-6.4-astra
+codex-harness-meta 'Configure.Latest.{ Astra.Medium gpt-6.4-astra }'
+Configured.Latest.{ Astra.Medium gpt-6.4-astra }
+```
+
+A Latest is a model and its id. It is kept by the model's variant alone: one
+for Astra, whatever effort it is written at, and `Configure.Latest` replaces
+it. The id a `Start`, a `Resume` or a `HarnessReset` launches with is the
+Latest of the session's model variant. A model with none is `Unlaunchable`
+(`Start`, `Resume` and `HarnessReset` answer so, and emit nothing):
+
+```sh
+codex-harness 'Start.{ { Capsule Somatic.Code } Luna.Low /home/li/primary }'
+Unlaunchable
 ```
 
 ## The workspace
@@ -65,7 +77,7 @@ Configured.Latest.Astra.gpt-6.4-astra
 | `crates/wire` | the Nexus's name and sockets, and the Matrix and the file it is kept in |
 | `crates/daemon` | `codex-harness-nexus`: the Matrix behind a mutex, answered over the two sockets, a loop per session that is up, every effect an emission |
 | `crates/translator` | `CodexHarnessTranslator` and the bins `codex-harness`, `codex-harness-meta`, `codex-harness-translator`, `codex-harness-pair`, `codex-harness-place` and `codex-harness-configuration` |
-| (dependencies) | `harness`: harness-nexus-library 1.0.0; `capsule`, `loom` and `message`: the Capsule's contract and its stand-ins, path dependencies until the Capsule's 1.1.0 is pushed |
+| (dependencies) | `harness`: harness-nexus-library 1.0.0; `capsule`, `loom` and `message`: the Capsule's contract and its stand-ins, git dependencies on capsule-nexus 1.2.0 (`82094365`, branch notion-capsule) |
 
 The Nexus makes no string and works on none, and holds no serde, no JSON, no
 socket to Codex and no rollout: it links the contract without `codex`.
@@ -80,15 +92,19 @@ pair:
 ```sh
 codex-harness-configuration "$state/codex-harness-matrix.signal" \
   '{ /run/user/1000/codex.sock /home/li/.codex/sessions
-     [ Fable.claude-fable-5-2 Opus.claude-opus-5-5 Sonnet.claude-sonnet-5-5
-       Haiku.claude-haiku-5-5 Astra.gpt-6.3-astra Sol.gpt-6.2-sol
-       Luna.gpt-6-luna Terra.gpt-6.1-terra ] }'
+     [ { Fable.Low claude-fable-5-2 } { Opus.Low claude-opus-5-5 }
+       { Sonnet.Low claude-sonnet-5-5 } { Haiku.Low claude-haiku-5-5 }
+       { Astra.Low gpt-6.3-astra } { Sol.Low gpt-6.2-sol }
+       { Luna.Low gpt-6-luna } { Terra.Low gpt-6.1-terra } ] }'
 codex-harness-pair '{ main <runtime> <state> }' codex-harness-nexus codex-harness-translator 70000 8388608 25 1048576 64
 ```
 
 The first two fields are the Codex socket the sessions are started on and the
-transcripts directory their rollouts are under; the list holds the `Latest` of
-every model: the Nexus does not start with a model lacking its own.
+transcripts directory their rollouts are under; the list holds the Latests, a
+model at any one of its efforts and its id, one for a variant at most (the last
+written stands). The Nexus starts with the Latests it holds: a model with none
+is not launched, `Unlaunchable`. A Matrix file the 1.0.0 Nexus wrote is
+upgraded when the Nexus opens it.
 
 ## Proof
 
@@ -96,6 +112,7 @@ every model: the Nexus does not start with a model lacking its own.
 app-server, a fake emitter and rollout files; no live Codex.
 `proof/live-codex.sh <bin-dir>` is the live proof, on an app-server of its own
 (`codex app-server --listen unix://<temporary>`, a Codex home of its own, no
-login): it starts a thread, lists, sends, interrupts, resets, stops, resumes
-and ends it, and shows what a Subscribe saw. The Nix build needs the
-Capsule's crates in git, not as path dependencies outside this repository.
+login, or only a copy of an `auth.json` given in `CODEX_LOGIN_FROM`): it
+starts a thread, lists, sends, interrupts, resets, stops, resumes and ends it,
+shows that a Start of a model with no Latest is `Unlaunchable`, and shows what
+a Subscribe saw.

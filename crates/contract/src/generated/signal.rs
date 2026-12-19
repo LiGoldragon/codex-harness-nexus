@@ -184,6 +184,7 @@ pub enum Output {
     Failed(Failed_Data),
     Unknown,
     Down,
+    Unlaunchable,
     Refused(i64),
     Unobserved(nexus::Unobserved),
 }
@@ -268,7 +269,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(988413769992723684i64),
+    ::signal::ContractDigest(-684340208473657994i64),
     &[
         ::nexus::DIGEST,
         ::harness::DIGEST,

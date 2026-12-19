@@ -136,6 +136,7 @@ fn the_outputs_of_the_notion_are_written_and_read_back() {
         ("Interrupted", Output::Interrupted),
         ("Redeemed", Output::Redeemed),
         ("Unknown", Output::Unknown),
+        ("Unlaunchable", Output::Unlaunchable),
         ("Down", Output::Down),
         ("Refused.-32600", Output::Refused(-32600)),
     ] {
@@ -154,18 +155,23 @@ fn the_outputs_of_the_notion_are_written_and_read_back() {
 
 #[test]
 fn the_meta_inputs_of_the_notion_are_read_and_answered_as_they_were_asked() {
-    for (asked, answered) in [
+    // Each is read as the Notion writes it; the encoder breaks a struct of
+    // two fields over lines, which reads as the same.
+    for (asked, answered, encoded) in [
         (
             "Configure.Server./example/run/codex.sock",
+            "Configured.Server./example/run/codex.sock",
             "Configured.Server./example/run/codex.sock",
         ),
         (
             "Configure.Transcripts./example/codex/sessions",
             "Configured.Transcripts./example/codex/sessions",
+            "Configured.Transcripts./example/codex/sessions",
         ),
         (
-            "Configure.Latest.Astra.gpt-6.4-astra",
-            "Configured.Latest.Astra.gpt-6.4-astra",
+            "Configure.Latest.{ Astra.Medium gpt-6.4-astra }",
+            "Configured.Latest.{ Astra.Medium gpt-6.4-astra }",
+            "Configured.Latest.{\n  Astra.Medium\n  gpt-6.4-astra }",
         ),
     ] {
         let meta::Input::Configure(set) = read::<meta::Input>(asked);
@@ -173,6 +179,10 @@ fn the_meta_inputs_of_the_notion_are_read_and_answered_as_they_were_asked() {
             read::<meta::Output>(answered),
             meta::Output::Configured(set.clone())
         );
-        assert_eq!(encode(&meta::Output::Configured(set)), answered);
+        assert_eq!(
+            read::<meta::Output>(encoded),
+            read::<meta::Output>(answered)
+        );
+        assert_eq!(encode(&meta::Output::Configured(set)), encoded);
     }
 }

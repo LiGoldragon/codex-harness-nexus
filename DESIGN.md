@@ -1,8 +1,9 @@
-# Codex Harness Nexus 1.0.0
+# Codex Harness Nexus 1.1.0
 
-Drawn whole from Notion codex-harness-nexus 1.1.0 (with harness-nexus 1.2.0
-and translator 0.2.0), a new version line: nothing of the implementation it
-replaces is kept.
+From Notion codex-harness-nexus 1.2.0 (with harness-nexus 1.2.0, translator
+0.2.0 and capsule-nexus 1.5.0). 1.0.0 was drawn whole from 1.1.0 of the
+Notion, a new version line; 1.1.0 changes its Latest, its Matrix file and one
+answer, and keeps the rest.
 
 ## One Nexus, one translator
 
@@ -30,18 +31,39 @@ three carry the same `Server`. The meaning is the Notion's; the digest is not.
 
 The imports are the Notion's: `Unobserved` from nexus; `SessionId State
 Tokens Failure Transcripts Offset WorkId Event` from harness-nexus-library
-1.0.0; `Model Directory Latest ModelId` from the Capsule's contract (and its
-`EVERY_MODEL`, `Model::is_latest` and `Latest::model_id`, reused);
+1.0.0; `Model Directory Latest ModelId` from the Capsule's contract;
 `ThreadName` from the Capsule repository's `loom`; `Message` from its
-`message`. The three are path dependencies until the Capsule's 1.1.0 is
-pushed.
+`message`. The three are git dependencies on capsule-nexus 1.2.0
+(`82094365`).
+
+## The Latest
+
+A `Latest` is the Capsule's `{ Model ModelId }`: a model, written at any one
+of its efforts, and the id Codex is asked for. The Matrix holds them in the
+Configuration, one for a variant of Model at most. The lookup reads the
+model's variant alone, its effort never (`Matrix::model_id`, in
+`codex-harness-nexus-wire`), and `Configure.Latest` replaces the Latest of
+its variant whatever the effort either is written at, the others retained
+and the new one pushed (`Matrix::with_latest`); the configuration tool and
+the upgrade fold their Latests through the same, the last written standing.
+The Capsule's own `Configuration::model_id` and `with_latest` are on the
+Capsule's own Configuration, which is another type, so the one lookup is
+written here, once.
+
+A model with no Latest is not launched: `Start`, `Resume` and `HarnessReset`
+answer `Unlaunchable` before any emission and change nothing, the Matrix
+included (a `HarnessReset` that would only wait is refused too, and a
+session whose harness is down is not excepted). `Stop`, `End`, `Send`,
+`Interrupt` and the rest need no id and are answered all the same. The Nexus
+no longer needs a Latest for every model to start: the configuration holds
+what it holds.
 
 ## The Matrix
 
 One value behind a mutex, kept whole in one signal file
 (`codex-harness-matrix.signal`, an archive of `matrix_file::Matrix`) in the
 place's state directory: the `Configuration` (`Server`, `Transcripts` and one
-`Latest` for every `Model`), the `Sessions` (each `Kept`: its `Observed`, the
+Latests, one for a variant of `Model` at most), the `Sessions` (each `Kept`: its `Observed`, the
 `Server` it was started on, its `Directory`, the `Offset` read of its
 rollout, its work in flight) and the `Resets` waiting for a session's next
 Rested. A session outlives a restart of the Nexus. The file is written whole,
@@ -50,20 +72,34 @@ after each Follow applied. A file that cannot be written is reported on
 standard error and the Nexus goes on with the Matrix it holds: the meta
 signal has no `Unconfigured` to say so with.
 
-The Nexus starts only from a complete Matrix, one `Latest` for every Model,
-which `codex-harness-configuration` writes (keeping the sessions of a file that
-is there) and `read_complete` checks. A session kept up is followed again
-when the Nexus starts.
+The Nexus starts from the Matrix file it finds, whatever Latests it holds
+(`codex-harness-configuration` writes it, keeping the sessions of a file that
+is there). A session kept up is followed again when the Nexus starts.
+
+### The file is upgraded on open
+
+The 1.0.0 file kept each Latest as one of eight variants holding an id, paired
+with the eight of Model. `MatrixFile::open`, which the Nexus starts with,
+reads the archive as the current Matrix and, if it is not one, as the 1.0.0's
+(its types are kept, read only, in `matrix_file::legacy`); each old Latest of
+a variant becomes `{ that variant at its lowest effort, its id }` (`Low`, the
+lowest of both effort types: the old Latest said no effort, and the effort is
+never read in the lookup), the sessions and the resets are kept, and the file
+is written again whole in the current format, once. A file with no Latest is
+upgraded all the same. The current format is tried first; an old archive
+holding Latests is not one of it (the tests write old archives with ids of
+inline and of longer lengths, and none restores as the current Matrix), but
+the two are told apart by trial and not by a marker in the file.
 
 ## Each input, its emissions
 
 | Input | Emissions, in order | In the Matrix | Answer |
 |---|---|---|---|
-| `Start` | `ThreadStart`; then the session's Follow | joins: Dry, Up, on the Server configured now, offset 0 | `Started`; `Refused.n` |
+| `Start` | `ThreadStart`; then the session's Follow | joins: Dry, Up, on the Server configured now, offset 0 | `Started`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
 | `Adopt` | the session's Follow, from offset 0 | joins: Dry, Down, on the Server configured now | `Adopted` |
 | `Stop` | `ThreadUnload` | Down; its state rests (`State::down`); no Follow | `Stopped`; `Refused.n` |
-| `Resume` | `ThreadResume`; then Follow from the offset kept | Up | `Resumed`; `Refused.n` |
-| `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now | its id joins `Resets` until its next Rested; Down: nothing | `Reset`; `Refused.n` if the reset at once is refused |
+| `Resume` | `ThreadResume`; then Follow from the offset kept | Up | `Resumed`; `Refused.n`; `Unlaunchable`, with no emission, where its model has no Latest |
+| `HarnessReset` | Rested or Dry and Up: `ThreadUnload`, `ThreadResume` at once; Working, Waiting or Blocked: none now | its id joins `Resets` until its next Rested; Down: nothing | `Reset`; `Refused.n` if the reset at once is refused; `Unlaunchable`, with no emission and nothing kept, where its model has no Latest |
 | `End` | `ThreadArchive` | leaves; a last `Changed` tells it `Ended` | `Ended`; `Refused.n` |
 | `List` | `LoadedList`, to each Server a session is kept on | Up where Codex lists it loaded, Down where not | `Listed`; `Refused.n` |
 | `Subscribe` | none | none | `Subscribed`, then `Changed` |
@@ -73,7 +109,7 @@ when the Nexus starts.
 | `Redeem` | `ResetConsume`, to the Server configured now | none | `Redeemed` |
 
 An input that names a session not kept answers `Unknown`, before any
-emission. A refusal from Codex is `Refused.<its JSON-RPC error code>`; an
+emission (and before `Unlaunchable`). A refusal from Codex is `Refused.<its JSON-RPC error code>`; an
 emission with no outcome is `Unobserved` with what the lane says. `Failed` is
 declared, as the Notion has it, and nothing produces it: no row of the
 rollout table is a failure, and `Event::Failed` is never made. The Matrix
@@ -128,7 +164,7 @@ request of the server's. If the connection breaks, the waiters are told
 
 | Emission | Codex's method | Parameters |
 |---|---|---|
-| `ThreadStart` | `thread/start` | `model` (the Latest's id), `cwd`, `config.model_reasoning_effort` (the model's effort word); answers `thread.id` |
+| `ThreadStart` | `thread/start` | `model` (the id of the Latest of the model's variant), `cwd`, `config.model_reasoning_effort` (the model's effort word); answers `thread.id` |
 | `ThreadResume` | `thread/resume` | `threadId`, `model`, `config.model_reasoning_effort` |
 | `ThreadUnload` | `thread/unsubscribe` | `threadId` (any status answered is `Stopped`) |
 | `ThreadArchive` | `thread/archive` | `threadId` |
@@ -174,8 +210,8 @@ The shared serving does both sockets. The bare contract is the call on each
 (`Enveloping` is the identity, as the Communication Nexus's: no Caller, no
 `Failed` string). The public socket's transport bounds are the pair's
 admission; nobody is kept out of it. The meta socket carries `Configure`
-only; a `Configure.Latest` replaces the Latest of its model and pushes the
-new one.
+only; a `Configure.Latest` replaces the Latest of its model's variant and
+pushes the new one.
 
 ## Not done
 
