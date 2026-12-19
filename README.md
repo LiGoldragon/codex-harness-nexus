@@ -1,6 +1,6 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.0: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.2.1: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
 Notion codex-harness-nexus 1.5.0 and harness-nexus 1.3.0, on the Capsule's
@@ -141,8 +141,12 @@ old file away and write a new one with the tool, both times set there.
 
 ## Proof
 
-`cargo test --workspace --all-features` runs the tests against a fake
-app-server, a fake emitter and rollout files; no live Codex.
+The tests live apart, in
+[codex-harness-nexus-tests](https://github.com/LiGoldragon/codex-harness-nexus-tests)
+(branch `notion-harness`), which takes these crates by git at a pinned
+commit: the Nexus against a scripted emitter, every emission against a fake
+app-server, rollout files, the Matrix file and the package's configuration
+tool, each scenario in a sandbox of its own; no live Codex. Its
 `proof/live-codex.sh <bin-dir>` is the live proof, on an app-server of its own
 (`codex app-server --listen unix://<temporary>`, a Codex home of its own, no
 login, or only a copy of an `auth.json` given in `CODEX_LOGIN_FROM`): it
@@ -151,3 +155,8 @@ shows that the configuration tool refuses a place that has its file, starts a
 thread, lists, sends, interrupts, resets, stops it, resets it while it is down
 (`Reset`), resumes and ends it, shows that a Start of a model with no Latest
 is `Unlaunchable`, and shows what a Subscribe saw, `Subscribed` once.
+
+This repository's `checks.default` is its gate: `cargo fmt`, each member
+built with every feature and linted by clippy over every target
+(`-D warnings`), its documentation built, and each generated contract
+compared with what Ethos Zero generates.

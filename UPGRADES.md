@@ -1,5 +1,42 @@
 # Upgrades
 
+## 1.2.1 — a revision: the tests move to codex-harness-nexus-tests
+
+**Nothing moves together.** No contract, no file format and no behaviour
+changes: the Matrix file of 1.2.0 is read as it is, and a 1.2.0 peer and a
+1.2.1 peer speak the same wire. Every member is 1.2.1. Audit A4, vision
+testing: a repository's tests live in a repository of their own, apart from
+the code they test.
+
+| Greeting | 1.2.0 | 1.2.1 |
+|---|---|---|
+| public socket | `2931359523892457800` | `2931359523892457800` (unchanged) |
+| meta socket | `4752401567656786409` | `4752401567656786409` (unchanged) |
+
+- **The tests move.** Every `#[cfg(test)]` module (the daemon's, the wire's,
+  the Matrix file's, the framing's and the rollout's),
+  `crates/contract/tests/`, `crates/translator/tests/` and
+  `proof/live-codex.sh` are removed, and are in codex-harness-nexus-tests
+  (branch `notion-harness`, 0.3.0), which takes these crates by git at a
+  pinned commit and runs every one of them, 96 tests, each scenario on the
+  filesystem in a sandbox of its own. The dev-dependencies of the contract,
+  the daemon, the translator and the wire go with them, and the contract's
+  `[[test]]` table.
+- **What the tests need, exposed.** Readings of the crates' anatomy, which
+  the tests read inside the crates before: `Codex::sessions_followed()`,
+  every session a loop follows now; the framing's opcodes and bits, `TEXT`,
+  `CONTINUATION`, `CLOSE`, `PING`, `PONG`, `FINAL` and `MASKED`, public
+  beside `client_frame` and `server_frame`, which take an opcode; and
+  `rollout::remembered_rollout(transcripts, session)`, the rollout
+  remembered for a session.
+- **The gate.** `checks.default` keeps `cargo fmt`, each member built with
+  every feature and linted by clippy over every target, its documentation
+  and the generated contracts; the member checks are the base's own check on
+  every feature, which runs no test.
+- The pins are unchanged: harness-nexus-library `1baa0d9`, capsule-nexus
+  `7710542` (Capsule 1.2.3), signal `f8483cd`, nexus `7708f8f`, translator
+  `ec49803` and `1c5c8f1`, datom-codec `f95ddde`, protos `e1d7e96`.
+
 ## 1.2.0 — from Notion codex-harness-nexus 1.5.0 and harness-nexus 1.3.0: the Follow time, the Server's time, the Capsule's Latests, Unconfigured, Unredeemable, Failed, a subscriber given the newest
 
 **Move everything together: the pair, every peer that greets either socket,

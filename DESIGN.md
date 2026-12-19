@@ -1,4 +1,4 @@
-# Codex Harness Nexus 1.2.0
+# Codex Harness Nexus 1.2.1
 
 From Notion codex-harness-nexus 1.5.0 (with harness-nexus 1.3.0, translator
 0 and capsule-nexus 1.6.0, the Capsule's contract at `7710542`). 1.0.0 was
@@ -12,7 +12,8 @@ Codex asks nothing, and any request it still makes is declined; a Configure
 that cannot be kept is Unconfigured; the quota tells its credits and a Redeem
 with none is Unredeemable; a turn that failed is told Failed; a subscriber is
 given each session's newest alone. A Matrix file of an earlier format is
-refused: there is no upgrade.
+refused: there is no upgrade. In 1.2.1 its tests move to
+codex-harness-nexus-tests, and nothing it does changes.
 
 ## One Nexus, one translator
 
@@ -109,9 +110,9 @@ the old one is taken away. The nexus library offers no signal file that
 begins with the digest of the type it holds (Notion nexus 1.5.0, its last
 section): nexus `7708f8f` and signal `f8483cd` have none, so the file carries
 no mark of its format, and an earlier one is told by its failing to restore.
-The tests write archives of the 1.1 layout, with no session, one and three,
-and none restores as this Matrix. The 1.0-to-1.1 upgrade
-(`matrix_file::legacy`) is gone.
+The tests (in codex-harness-nexus-tests) write archives of the 1.1 layout,
+with no session, one and three, and none restores as this Matrix. The
+1.0-to-1.1 upgrade (`matrix_file::legacy`) is gone.
 
 The Nexus starts from the Matrix file it finds, whatever Latests it holds. A
 session kept up is followed again when the Nexus starts.
@@ -167,6 +168,7 @@ down by `Stop` or `End`, or of an adopted id whose rollout never comes, ends
 within its time, its thread with it. Each loop has an epoch; a Stop, an End,
 a Resume, or a List that finds the harness gone makes it stale, and a Follow
 that answers late is dropped unread, to be read again from the offset kept.
+`Codex::sessions_followed` reads every session a loop follows now.
 
 A Follow that goes unanswered while its loop is current tells that the
 connection holding the session's thread broke, or that the translator is
@@ -290,7 +292,8 @@ watches only what it can be created in, the transcripts and their newest
 year, month and day (`CREATE`, `MOVED_TO`), or the nearest directory above
 the transcripts while they do not exist, and looks again after each wake. A
 remembered rollout that can no longer be read is forgotten, to be found
-again. The Follow waits until the rollout is longer than the offset by a
+again. `rollout::remembered_rollout` reads the one remembered for a session.
+The Follow waits until the rollout is longer than the offset by a
 whole line, or until its time has passed, whichever is first, finding the
 rollout included: the time passing is `Quiet`. It reads to the last newline,
 and reads each line into a row type of the translator's own, by
@@ -335,4 +338,3 @@ nothing changed, where it cannot be.
   is begun.
 - The Matrix file carries no digest of the type it holds; see "One writer,
   no upgrade".
-- The tests stay in this repository (audit Codex 12).

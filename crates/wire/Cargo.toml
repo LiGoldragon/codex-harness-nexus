@@ -1,6 +1,6 @@
 [package]
 name = "codex-harness-nexus-wire"
-version = "1.2.0"
+version = "1.2.1"
 edition.workspace = true
 rust-version.workspace = true
 publish = false
@@ -12,11 +12,6 @@ harness.workspace = true
 signal.workspace = true
 nexus-exchange.workspace = true
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
-
-[dev-dependencies]
-loom.workspace = true
-message.workspace = true
-nexus.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

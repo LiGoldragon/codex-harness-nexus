@@ -320,7 +320,7 @@ rec {
       };
       "codex-harness-contract" = rec {
         crateName = "codex-harness-contract";
-        version = "1.2.0";
+        version = "1.2.1";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/contract; };
         libName = "codex_harness";
@@ -408,12 +408,6 @@ rec {
             usesDefaultFeatures = false;
           }
         ];
-        devDependencies = [
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-        ];
         features = {
           "codex" = [ "datom" "dep:serde" "dep:serde_json" "dep:rustix" "dep:translator-contract" "dep:shared-translator" "shared-translator/text" "dep:translator-serving" "translator-serving/text" ];
           "datom" = [ "dep:datom-codec" "dep:protos" "capsule/datom" "message/datom" "harness/datom" "loom/datom" "signal/datom" "nexus/datom" ];
@@ -422,7 +416,7 @@ rec {
       };
       "codex-harness-nexus" = rec {
         crateName = "codex-harness-nexus";
-        version = "1.2.0";
+        version = "1.2.1";
         edition = "2021";
         crateBin = [
           {
@@ -487,26 +481,11 @@ rec {
             features = [ "unix" ];
           }
         ];
-        devDependencies = [
-          {
-            name = "loom";
-            packageId = "loom";
-          }
-          {
-            name = "message";
-            packageId = "message";
-          }
-          {
-            name = "nexus-exchange";
-            packageId = "nexus-exchange";
-            usesDefaultFeatures = false;
-          }
-        ];
 
       };
       "codex-harness-nexus-translator" = rec {
         crateName = "codex-harness-nexus-translator";
-        version = "1.2.0";
+        version = "1.2.1";
         edition = "2021";
         crateBin = [
           {
@@ -579,50 +558,6 @@ rec {
             usesDefaultFeatures = false;
           }
         ];
-        devDependencies = [
-          {
-            name = "capsule-contract";
-            packageId = "capsule-contract";
-            rename = "capsule";
-          }
-          {
-            name = "codex-harness-contract";
-            packageId = "codex-harness-contract";
-          }
-          {
-            name = "datom-codec";
-            packageId = "datom-codec";
-          }
-          {
-            name = "harness-nexus-library";
-            packageId = "harness-nexus-library";
-            rename = "harness";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "loom";
-            packageId = "loom";
-          }
-          {
-            name = "message";
-            packageId = "message";
-          }
-          {
-            name = "nexus";
-            packageId = "nexus";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
         features = {
           "text" = [ "codex-harness-contract/codex" "shared-translator/text" "translator-client/datom" "translator-serving/text" ];
         };
@@ -630,7 +565,7 @@ rec {
       };
       "codex-harness-nexus-wire" = rec {
         crateName = "codex-harness-nexus-wire";
-        version = "1.2.0";
+        version = "1.2.1";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/wire; };
         libName = "codex_harness_nexus_wire";
@@ -664,21 +599,6 @@ rec {
           {
             name = "signal";
             packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "loom";
-            packageId = "loom";
-          }
-          {
-            name = "message";
-            packageId = "message";
-          }
-          {
-            name = "nexus";
-            packageId = "nexus";
             usesDefaultFeatures = false;
           }
         ];

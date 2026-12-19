@@ -1,6 +1,6 @@
 [package]
 name = "codex-harness-nexus"
-version = "1.2.0"
+version = "1.2.1"
 edition.workspace = true
 rust-version.workspace = true
 publish = false
@@ -25,11 +25,6 @@ shared-translator.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 nix = { version = "0.30", features = ["fs", "poll", "user"] }
 futures-util = { version = "0.3", default-features = false }
-
-[dev-dependencies]
-nexus-exchange.workspace = true
-message.workspace = true
-loom.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"
