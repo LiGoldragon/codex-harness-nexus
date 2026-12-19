@@ -46,3 +46,42 @@ pub struct Kept {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Resets(pub alloc::vec::Vec<harness::SessionId>);
+#[rustfmt::skip]
+impl ::signal::Contracted for Configuration {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-7558179654534984304i64),
+        &[
+            <super::signal::Server as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::Transcripts as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Latests as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Milliseconds as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Sessions {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-2426923956863711732i64),
+        &[<Kept as ::signal::Contracted>::CONTRACT_DIGEST],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Kept {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(6088294687296519178i64),
+        &[
+            <super::signal::Observed as ::signal::Contracted>::CONTRACT_DIGEST,
+            <super::signal::Socket as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Directory as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::Offset as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::WorkId as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Resets {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-6418661946285948092i64),
+        &[<::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST],
+    );
+}

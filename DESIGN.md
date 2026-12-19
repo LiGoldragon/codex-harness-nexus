@@ -1,8 +1,7 @@
-# Codex Harness Nexus 1.2.8
+# Codex Harness Nexus 1.3.0
 
 From Notion codex-harness-nexus 1.7.0 (with harness-nexus 1.6.0, translator
-0 and capsule-nexus 1.6.0, the Capsule's contract at capsule-nexus 1.2.5,
-`e536d5d`). 1.0.0 was drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
+0 and capsule-nexus 1.6.0, the Capsule's contract at capsule-nexus 1.3.1). 1.0.0 was drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
 Latest, its Matrix file and one answer; 1.1.1 was a revision on the audit of
 tranche 2. 1.2.0 moves the Matrix file, both signals and the emission: a
 Follow carries its own time and ends Quiet; a Server is a socket and the time
@@ -53,6 +52,14 @@ a Follow time of zero or less is not.
 1.2.8 repins the Capsule's contract to capsule-nexus 1.2.5 and `message` and
 `loom` to message-nexus `78a777c`, so that the lock holds one revision of each;
 no type moves.
+1.3.0 is the repin of 82n3: Ethos Zero 52.0.1, signal 18, nexus 0.18, the
+translator sub-crates at `ff0629a` (the root held at `6c878ba`), the Capsule
+at 1.3.0, harness-nexus-library 1.1.0 and `message` and `loom` from
+signal-message-nexus. No type moves, so the Matrix file's format is 1.2.8's and
+a file of 1.2.8 reads; the greetings move, since every type now bears a
+`Contracted` digest and each `Input` greets with `Greeting`. The emission's ten
+request structs lose their `_Data` suffix and are named as the emission is
+(`ThreadStart`, `TurnStart`, `Follow` and the rest).
 
 ## One Nexus, one translator
 
@@ -71,8 +78,8 @@ flowchart LR
 ```
 
 The contracts are `crates/contract/ethos/{signal,meta,matrix,emission}.ethos`,
-generated together into `crates/contract/src/generated/` by Ethos Zero 41
-(`ab7a180`, the flake's `ethos-zero` input). They are the Notion's four Ethos
+generated together into `crates/contract/src/generated/` by Ethos Zero 52.0.1
+(`ffd49c2`, the flake's `ethos-zero` input, named by revision). They are the Notion's four Ethos
 blocks, with one change: `LoadedList`, `RateLimitsRead` and `ResetConsume`
 are written `.{ Server }`, not `.Server`. Ethos Zero refuses the Notion's
 text (`Rejected … Conceptual.{ [ 1 1 7 ] Collision.Server }`, since each
@@ -82,13 +89,13 @@ is not.
 
 The imports are the Notion's: `Unobserved` from nexus; `SessionId State
 Tokens Failure Transcripts Offset WorkId Event` from harness-nexus-library
-1.0.2 (`1baa0d9`), whose `State::after` follows the diagram of harness-nexus
+1.1.0 (`66a018e`), whose `State::after` follows the diagram of harness-nexus
 1.3.0 strictly (a `Failed` ends a turn as a `TurnEnded` does) and whose
 `State::down` rests a session whose harness went down; `Model Directory
 Latest Latests ModelId Milliseconds` from the Capsule's contract, a git
-dependency on capsule-nexus 1.2.5 (`e536d5d`); `ThreadName` from the Loom's
+dependency on capsule-nexus 1.3.1; `ThreadName` from the Loom's
 library, `loom`, and `Message` from the message contract, `message`, both git
-dependencies on message-nexus 0.1.0 (`78a777c`). A `Message` is
+dependencies on signal-message-nexus (`865d0e4`: `message` 0.2.0, `loom` 1.3.0). A `Message` is
 `Order`, `Question`, `Verbatim`, `Paraphrased`, `Notice` or `Result`, each
 holding a `Letter.{ Sender RequestId String }`: the thread it is from, the
 request it is, and its words.
@@ -184,7 +191,7 @@ A Matrix file of an earlier format is refused when the Nexus opens it
 left as it is. The place is given a new file by the configuration tool, once
 the old one is taken away. The nexus library offers no signal file that
 begins with the digest of the type it holds (Notion nexus 1.5.0, its last
-section): nexus `7708f8f` and signal `f8483cd` have none, so the file carries
+section): nexus `b066d9d` and signal `1ba7c85` have none, so the file carries
 no mark of its format, and an earlier one is told by its failing to restore.
 The tests (in codex-harness-nexus-tests) write archives of the 1.1 layout,
 with no session, one and three, and none restores as this Matrix. The
@@ -349,7 +356,7 @@ subscriber folds is `ObservedSessions`; a `Changed` replaces the session it
 is of, joins it, or (state `Ended`) removes it, and a `Failed` changes no
 session.
 
-The nexus library's `Publisher` (nexus `7708f8f`) keeps the last *n* changes
+The nexus library's `Publisher` (nexus `b066d9d`) keeps the last *n* changes
 and hands a subscriber further behind the whole state as `Lagged`; it has no
 newest-of-each-session mailbox, so it is not used here, and no shared change
 was made to nexus-serving, whose `Reply::Subscribed` takes any stream of

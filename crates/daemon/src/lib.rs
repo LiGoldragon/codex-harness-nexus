@@ -50,11 +50,10 @@
 
 use capsule::signal::{Directory, Model, ModelId};
 use codex_harness::emission::{
-    Emission, Ending_Data, Follow_Data, Following_Data, Following_Data_Followed_Data,
-    Interrupting_Data, Listing_Data, LoadedList_Data, Metering_Data, Outcome, RateLimitsRead_Data,
-    Redeeming_Data, ResetConsume_Data, Resuming_Data, Sending_Data, Starting_Data, Stopping_Data,
-    ThreadArchive_Data, ThreadResume_Data, ThreadStart_Data, ThreadUnload_Data, TurnInterrupt_Data,
-    TurnStart_Data,
+    Emission, Ending_Data, Follow, Following_Data, Following_Data_Followed_Data, Interrupting_Data,
+    Listing_Data, LoadedList, Metering_Data, Outcome, RateLimitsRead, Redeeming_Data, ResetConsume,
+    Resuming_Data, Sending_Data, Starting_Data, Stopping_Data, ThreadArchive, ThreadResume,
+    ThreadStart, ThreadUnload, TurnInterrupt, TurnStart,
 };
 use codex_harness::matrix::Kept;
 use codex_harness::meta::Set;
@@ -490,7 +489,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
             .servers_kept()
             .into_iter()
             .map(|server| {
-                let listed = self.reached(Emission::LoadedList(LoadedList_Data {
+                let listed = self.reached(Emission::LoadedList(LoadedList {
                     server: server.clone(),
                 }));
                 Self::loaded(server, listed)
@@ -715,7 +714,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
                 if !working.current(&session, epoch) {
                     return;
                 }
-                Follow_Data {
+                Follow {
                     transcripts: working.matrix.configuration.transcripts.clone(),
                     session_id: session.clone(),
                     offset: kept.offset,
@@ -904,14 +903,14 @@ impl<Carrying: Emitter> Codex<Carrying> {
         model: Model,
         model_id: ModelId,
     ) -> Result<(), Output> {
-        match self.emitted(Emission::ThreadUnload(ThreadUnload_Data {
+        match self.emitted(Emission::ThreadUnload(ThreadUnload {
             server: server.clone(),
             session_id: session.clone(),
         }))? {
             Stopping_Data::Stopped => {}
             Stopping_Data::Unstopped(code) => return Err(Output::Refused(code)),
         }
-        let unresumed = match self.emitted(Emission::ThreadResume(ThreadResume_Data {
+        let unresumed = match self.emitted(Emission::ThreadResume(ThreadResume {
             server,
             session_id: session.clone(),
             model,
@@ -990,7 +989,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
             let model_id = working.model_id(&start.model).ok_or(Output::Unlaunchable)?;
             (working.matrix.configuration.server.clone(), model_id)
         };
-        let session = match self.emitted(Emission::ThreadStart(ThreadStart_Data {
+        let session = match self.emitted(Emission::ThreadStart(ThreadStart {
             server: server.clone(),
             directory: start.directory.clone(),
             model: start.model.clone(),
@@ -1037,7 +1036,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
     fn stop(&self, session: &SessionId) -> Result<(), Output> {
         self.in_turn(session, || {
             let placed = self.placed(session)?;
-            match self.emitted(Emission::ThreadUnload(ThreadUnload_Data {
+            match self.emitted(Emission::ThreadUnload(ThreadUnload {
                 server: placed.server,
                 session_id: session.clone(),
             }))? {
@@ -1056,7 +1055,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
         self.in_turn(session, || {
             let placed = self.placed(session)?;
             let model_id = placed.launchable()?;
-            match self.emitted(Emission::ThreadResume(ThreadResume_Data {
+            match self.emitted(Emission::ThreadResume(ThreadResume {
                 server: placed.server,
                 session_id: session.clone(),
                 model: placed.model,
@@ -1127,7 +1126,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
             .servers_kept()
             .into_iter()
             .map(|server| {
-                let listed = self.emitted(Emission::LoadedList(LoadedList_Data {
+                let listed = self.emitted(Emission::LoadedList(LoadedList {
                     server: server.clone(),
                 }));
                 Self::loaded(server, listed)
@@ -1152,7 +1151,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
             if placed.presence == Presence::Down {
                 return Err(Output::Down);
             }
-            match self.emitted(Emission::TurnStart(TurnStart_Data {
+            match self.emitted(Emission::TurnStart(TurnStart {
                 server: placed.server,
                 session_id: send.session_id.clone(),
                 message: send.message.clone(),
@@ -1172,7 +1171,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
             if placed.presence == Presence::Down {
                 return Err(Output::Down);
             }
-            match self.emitted(Emission::TurnInterrupt(TurnInterrupt_Data {
+            match self.emitted(Emission::TurnInterrupt(TurnInterrupt {
                 server: placed.server,
                 session_id: session.clone(),
             }))? {
@@ -1184,7 +1183,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
 
     fn meter(&self) -> Result<Quota, Output> {
         let server = self.working().matrix.configuration.server.clone();
-        match self.emitted(Emission::RateLimitsRead(RateLimitsRead_Data { server }))? {
+        match self.emitted(Emission::RateLimitsRead(RateLimitsRead { server }))? {
             Metering_Data::Metered(quota) => Ok(quota),
             Metering_Data::Unmetered(code) => Err(Output::Refused(code)),
         }
@@ -1192,7 +1191,7 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
 
     fn redeem(&self) -> Result<(), Output> {
         let server = self.working().matrix.configuration.server.clone();
-        match self.emitted(Emission::ResetConsume(ResetConsume_Data { server }))? {
+        match self.emitted(Emission::ResetConsume(ResetConsume { server }))? {
             Redeeming_Data::Redeemed => Ok(()),
             Redeeming_Data::Unredeemable => Err(Output::Unredeemable),
             Redeeming_Data::Unredeemed(code) => Err(Output::Refused(code)),
@@ -1204,7 +1203,7 @@ impl<Carrying: Emitter> Codex<Carrying> {
     /// The End's emission and what follows from it, in the session's turn.
     fn ended(&self, session: &SessionId) -> Result<(), Output> {
         let placed = self.placed(session)?;
-        match self.emitted(Emission::ThreadArchive(ThreadArchive_Data {
+        match self.emitted(Emission::ThreadArchive(ThreadArchive {
             server: placed.server,
             session_id: session.clone(),
         }))? {

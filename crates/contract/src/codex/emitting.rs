@@ -5,11 +5,10 @@
 use super::connection::{Calls, Connection, Failure, CLIENT};
 use super::rollout;
 use crate::emission::{
-    Emission, Emitted, Ending_Data, Follow_Data, Following_Data, Following_Data_Followed_Data,
-    Interrupting_Data, Listing_Data, LoadedList_Data, Metering_Data, Outcome, RateLimitsRead_Data,
-    Redeeming_Data, ResetConsume_Data, Resuming_Data, Sending_Data, Starting_Data, Stopping_Data,
-    ThreadArchive_Data, ThreadResume_Data, ThreadStart_Data, ThreadUnload_Data, TurnInterrupt_Data,
-    TurnStart_Data,
+    Emission, Emitted, Ending_Data, Follow, Following_Data, Following_Data_Followed_Data,
+    Interrupting_Data, Listing_Data, LoadedList, Metering_Data, Outcome, RateLimitsRead,
+    Redeeming_Data, ResetConsume, Resuming_Data, Sending_Data, Starting_Data, Stopping_Data,
+    ThreadArchive, ThreadResume, ThreadStart, ThreadUnload, TurnInterrupt, TurnStart,
 };
 use crate::signal::{Credits, Minutes, Percent, Quota, ResetsAt, Window};
 use capsule::effort::CODEX_EFFORT_CONFIGURATION_KEY;
@@ -318,7 +317,7 @@ fn started(value: Value) -> Option<Starting_Data> {
     started_thread(&value).map(|thread| Starting_Data::Started(SessionId(thread)))
 }
 
-impl Emittable for ThreadStart_Data {
+impl Emittable for ThreadStart {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Starting_Data, Unobserved> {
@@ -337,7 +336,7 @@ impl Emittable for ThreadStart_Data {
     }
 }
 
-impl Emittable for ThreadUnload_Data {
+impl Emittable for ThreadUnload {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Stopping_Data, Unobserved> {
@@ -353,7 +352,7 @@ impl Emittable for ThreadUnload_Data {
     }
 }
 
-impl Emittable for ThreadResume_Data {
+impl Emittable for ThreadResume {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Resuming_Data, Unobserved> {
@@ -372,7 +371,7 @@ impl Emittable for ThreadResume_Data {
     }
 }
 
-impl Emittable for ThreadArchive_Data {
+impl Emittable for ThreadArchive {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Ending_Data, Unobserved> {
@@ -388,7 +387,7 @@ impl Emittable for ThreadArchive_Data {
     }
 }
 
-impl LoadedList_Data {
+impl LoadedList {
     /// Every thread Codex lists loaded, page after page, every page within
     /// the emission's one time.
     fn loaded(&self) -> Result<Vec<SessionId>, Failure> {
@@ -412,7 +411,7 @@ impl LoadedList_Data {
     }
 }
 
-impl Emittable for LoadedList_Data {
+impl Emittable for LoadedList {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Listing_Data, Unobserved> {
@@ -424,7 +423,7 @@ impl Emittable for LoadedList_Data {
     }
 }
 
-impl Emittable for TurnStart_Data {
+impl Emittable for TurnStart {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Sending_Data, Unobserved> {
@@ -447,7 +446,7 @@ impl Emittable for TurnStart_Data {
     }
 }
 
-impl TurnInterrupt_Data {
+impl TurnInterrupt {
     /// The turn the thread is running, when it runs one.
     fn running(&self, calls: &Calls) -> Result<Option<String>, Failure> {
         let read: ReadThread = serde_json::from_value(calls.request(
@@ -470,7 +469,7 @@ impl TurnInterrupt_Data {
     }
 }
 
-impl Emittable for TurnInterrupt_Data {
+impl Emittable for TurnInterrupt {
     type Outcome = <Self as Emitted>::Outcome;
 
     /// A thread that runs no turn has none to interrupt, which is what an
@@ -500,7 +499,7 @@ impl Emittable for TurnInterrupt_Data {
     }
 }
 
-impl Emittable for RateLimitsRead_Data {
+impl Emittable for RateLimitsRead {
     type Outcome = <Self as Emitted>::Outcome;
 
     fn emit(&self) -> Result<Metering_Data, Unobserved> {
@@ -516,7 +515,7 @@ impl Emittable for RateLimitsRead_Data {
     }
 }
 
-impl Emittable for ResetConsume_Data {
+impl Emittable for ResetConsume {
     type Outcome = <Self as Emitted>::Outcome;
 
     /// A call Codex answered without spending a credit, because none was
@@ -540,7 +539,7 @@ impl Emittable for ResetConsume_Data {
     }
 }
 
-impl Emittable for Follow_Data {
+impl Emittable for Follow {
     type Outcome = <Self as Emitted>::Outcome;
 
     /// The rollout's rows after the offset, as events, waited for as long as

@@ -279,17 +279,134 @@ impl Answerable for Input {
     }
 }
 #[rustfmt::skip]
-pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(2953397253674528591i64),
-    &[
-        ::nexus::DIGEST,
-        ::harness::DIGEST,
-        ::loom::DIGEST,
-        ::capsule::signal::DIGEST,
-        ::message::signal::DIGEST,
-    ],
-);
+impl ::signal::Contracted for Socket {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-5165514441383458104i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Server {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-7600383202536359696i64),
+        &[
+            <Socket as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Milliseconds as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Presence {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-201332320657320256i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Observed {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(8646916616819318555i64),
+        &[
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::loom::ThreadName as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Model as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::State as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::Tokens as ::signal::Contracted>::CONTRACT_DIGEST,
+            <Presence as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Minutes {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(4864472980097515607i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Percent {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-9209282208571555913i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for ResetsAt {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(5050824266364863749i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Credits {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-4573355155892088990i64),
+        &[],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Window {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-1487920466046598199i64),
+        &[
+            <Minutes as ::signal::Contracted>::CONTRACT_DIGEST,
+            <Percent as ::signal::Contracted>::CONTRACT_DIGEST,
+            <ResetsAt as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Quota {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(-7801265580020149239i64),
+        &[
+            <Window as ::signal::Contracted>::CONTRACT_DIGEST,
+            <Credits as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
 #[rustfmt::skip]
 impl ::signal::Contracted for Input {
-    const CONTRACT_DIGEST: ::signal::ContractDigest = DIGEST;
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(3639345579779455865i64),
+        &[
+            <::loom::ThreadName as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Model as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Directory as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::loom::ThreadName as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Model as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::capsule::signal::Directory as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::message::signal::Message as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Greeting for Input {
+    const GREETING: ::signal::ContractDigest = ::signal::Handshake::composed(
+        <Input as ::signal::Contracted>::CONTRACT_DIGEST,
+        &[<Output as ::signal::Contracted>::CONTRACT_DIGEST],
+    );
+}
+#[rustfmt::skip]
+impl ::signal::Contracted for Output {
+    const CONTRACT_DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+        ::signal::ContractDigest(1722617059731700483i64),
+        &[
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <Observed as ::signal::Contracted>::CONTRACT_DIGEST,
+            <Observed as ::signal::Contracted>::CONTRACT_DIGEST,
+            <Quota as ::signal::Contracted>::CONTRACT_DIGEST,
+            <Observed as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::SessionId as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::harness::Failure as ::signal::Contracted>::CONTRACT_DIGEST,
+            <::nexus::Unobserved as ::signal::Contracted>::CONTRACT_DIGEST,
+        ],
+    );
 }

@@ -1,6 +1,6 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.8: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.3.0: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
 Notion codex-harness-nexus 1.7.0 and harness-nexus 1.6.0, on the Capsule's
@@ -114,7 +114,7 @@ Unlaunchable
 | `crates/wire` | the Nexus's name and sockets, and the Matrix and the file it is kept in |
 | `crates/daemon` | `codex-harness-nexus`: the Matrix behind a mutex, answered over the two sockets, a loop per session that is up, every effect an emission, and each subscriber's mailbox: the newest change of each session, and every failure |
 | `crates/translator` | `CodexHarnessTranslator` and the bins `codex-harness`, `codex-harness-meta`, `codex-harness-translator`, `codex-harness-pair`, `codex-harness-place` and `codex-harness-configuration` |
-| (dependencies) | `harness`: harness-nexus-library 1.0.2 (`1baa0d9`); `capsule`: the Capsule's contract, a git dependency on capsule-nexus 1.2.5 (`e536d5d`, branch notion-capsule); `loom` and `message`: the Loom's library and the message contract, git dependencies on message-nexus 0.1.0 (`78a777c`) |
+| (dependencies) | `harness`: harness-nexus-library 1.1.0 (`66a018e`); `capsule`: the Capsule's contract, a git dependency on capsule-nexus 1.3.1 (branch notion-capsule, `f779ba5`); `loom` 1.3.0 and `message` 0.2.0: the Loom's library and the message contract, git dependencies on signal-message-nexus (`865d0e4`) |
 
 The Nexus makes no string and works on none, and holds no serde, no JSON, no
 socket to Codex and no rollout: it links the contract without `codex`.

@@ -1,5 +1,57 @@
 # Upgrades
 
+## 1.3.0 — the repin of 82n3: Ethos Zero 52.0.1, Signal 18, Nexus 0.18, Translator 0.14.1, Capsule 1.3.1
+
+**Move all peers together; a 1.2.8 peer does not greet.** The greeting is now
+the `Input`'s digest composed with the `Output`'s (`<Input as Greeting>::GREETING`);
+the per-file `DIGEST` constants are gone. Each socket's greeting moves
+(checked by printing `<codex_harness::signal::Input as Greeting>::GREETING` and
+`<codex_harness::meta::Input as Greeting>::GREETING` of this build), and a
+1.2.8 peer's is refused with the new digest:
+
+| Greeting | 1.2.8 | 1.3.0 |
+|---|---|---|
+| public socket | `8241496181835172281` | `310933609081210913` |
+| meta socket | `-9000598215315280011` | `-7711053364229943004` |
+
+**The Matrix file is read as it is.** Nothing in the Matrix's shape moves
+(`Configuration.{ Server Transcripts Latests Milliseconds }`, `Sessions`, `Kept`
+and `Resets` are the same archive, and so are the Capsule's `Latests` and
+`Model` it holds), so a file of 1.2.8 reads and no upgrade is written, and no
+subversion is cut for the file; a file of an earlier format is refused as
+before (ruling csz3: no upgrade). The Matrix's own digest,
+`<codex_harness::matrix::Configuration as Contracted>::CONTRACT_DIGEST`
+(`-8339553434683042459`), is new at this Ethos Zero; the file does not carry
+it. The repin moves the wire and the greetings, so every member takes a minor
+version (1.3.0).
+
+- **ethos-zero 52.0.1 (E, `ffd49c2`)**, the flake input (now named by
+  revision, locked to it) and the generated-contract check. All four
+  generated files are regenerated at E: every type bears `Contracted`, each
+  `Input` bears `Greeting`, the `Configuration` bears a digest, and the
+  emission's ten request structs are named `ThreadStart`, `ThreadUnload`,
+  `ThreadResume`, `ThreadArchive`, `LoadedList`, `TurnStart`, `TurnInterrupt`,
+  `RateLimitsRead`, `ResetConsume` and `Follow` (they were `…_Data`); the
+  daemon and the translator's emitters follow. The outcomes keep their
+  `_Data` names. No hand-written type is named by a declaration, and no hand-written
+  `impl Contracted` stood, so none is added or removed.
+- **signal 18.0.0 (S, `1ba7c85`)**, nexus 0.18.0, nexus-exchange and
+  nexus-querying 0.12.0, nexus-serving 0.13.0 (N, `b066d9d`), translator
+  sub-crates together at `ff0629a` (in place of T's `e4daca9`, after
+  Direction's wjf4 and oorq): translator-client 0.10.0, translator-contract 0.7.0,
+  translator-serving 0.15.2; tokio 1.54.2.
+- **The translator root is held at `6c878ba` (0.14.0), the revision the
+  sub-crates and the nexus crates name**; its source is the same at `6c878ba`,
+  `e4daca9`, `a889e54` and `ff0629a`. A root at another revision gives two translators in
+  the graph, and a consumer cannot patch the root to another revision.
+- **harness-nexus-library 1.1.0 (`66a018e`)**, in place of 1.0.2 (`1baa0d9`),
+  and **signal-message-nexus `865d0e4`** (`message` 0.2.0, `loom` 1.3.0), in
+  place of message-nexus `78a777c`, which no crate is taken from any more.
+- **Capsule Nexus 1.3.1.** `capsule-contract` 1.3.1 brings `Latests` and
+  `Model`, unchanged in shape, with their digests, at `f779ba5`.
+- datom-codec `f95ddde` and protos `e1d7e96` stay; the lock holds one of each,
+  one signal (18.0.0) and one translator.
+
 ## 1.2.8 — a revision: one revision of the Capsule's contract, `message` and `loom`
 
 **Nothing moves together on the wire.** No type, input or output changes: the
