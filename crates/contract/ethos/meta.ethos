@@ -1,0 +1,7 @@
+Signal
+[ signal:[ Server ]
+  :harness:[ Transcripts ]
+  :capsule:signal:[ Latest ] ]
+[ Configure.Set ]
+[ Configured.Set ]
+[ Set.[ Server Transcripts Latest ] ]

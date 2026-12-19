@@ -1,0 +1,36 @@
+[package]
+name = "codex-harness-nexus"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# The Nexus holds the contract without `codex`: no string, no JSON, no socket
+# to Codex and no rollout are touched here; they are the translator's.
+[lib]
+name = "codex_harness_nexus"
+
+[[bin]]
+name = "codex-harness-nexus"
+path = "src/main.rs"
+
+[dependencies]
+codex-harness-contract = { path = "../contract" }
+codex-harness-nexus-wire = { path = "../wire" }
+capsule.workspace = true
+harness.workspace = true
+signal.workspace = true
+nexus.workspace = true
+nexus-serving.workspace = true
+shared-translator.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+nix = { version = "0.30", features = ["fs", "poll", "user"] }
+
+[dev-dependencies]
+futures-util = { version = "0.3", default-features = false }
+nexus-exchange.workspace = true
+message.workspace = true
+loom.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

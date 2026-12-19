@@ -1,0 +1,45 @@
+Signal
+[ :nexus:[ Unobserved ]
+  :harness:[ SessionId State Tokens Failure ]
+  :loom:[ ThreadName ]
+  :capsule:signal:[ Model Directory ]
+  :message:signal:[ Message ] ]
+[ Start.{ ThreadName Model Directory }
+  Adopt.{ SessionId ThreadName Model Directory }
+  Stop.SessionId
+  Resume.SessionId
+  HarnessReset.SessionId
+  End.SessionId
+  List
+  Subscribe
+  Send.{ SessionId Message }
+  Interrupt.SessionId
+  Meter
+  Redeem ]
+[ Started.SessionId
+  Adopted
+  Stopped
+  Resumed
+  Reset
+  Ended
+  Listed.⟦ Observed ⟧
+  Subscribed.⟦ Observed ⟧
+  Sent
+  Interrupted
+  Metered.Quota
+  Redeemed
+  Changed.Observed
+  Failed.{ SessionId Failure }
+  Unknown
+  Down
+  Refused.Integer
+  Unobserved ]
+[ Server.String
+  Presence.[ Up Down ]
+  Observed.{ SessionId ThreadName Model State Tokens Presence }
+  Minutes.Integer
+  Percent.Integer
+  ResetsAt.Integer
+  Resets.Integer
+  Window.{ Minutes Percent ResetsAt }
+  Quota.{ ⟦ Window ⟧ Resets } ]

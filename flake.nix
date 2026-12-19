@@ -1,39 +1,45 @@
 {
-  description = "The Codex Harness Nexus: what each Codex session is doing, told by subscription.";
-  inputs.base.url = "github:LiGoldragon/build-base";
-  inputs.ethos.url = "github:LiGoldragon/ethos-zero";
+  description = "Codex Harness Nexus 1.0.0 — the Nexus that holds the Matrix and its translator that holds Codex";
+
+  inputs = {
+    base.url = "github:LiGoldragon/build-base";
+    # The generator that regenerates each committed contract for its check.
+    ethos-zero = {
+      url = "github:LiGoldragon/ethos-zero";
+      inputs.base.follows = "base";
+    };
+  };
+
+  # Every crate, third-party or member, is one buildRustCrate derivation.
+  # Cargo.nix is generated from Cargo.lock by the build base's crate2nix and
+  # committed, so evaluation imports no derivation. After editing a
+  # Cargo.toml or Cargo.lock:
+  #   nix run github:LiGoldragon/build-base#crate2nix -- generate
   outputs =
-    { self, base, ethos }:
+    { self, base, ethos-zero }:
     let
       lib = base.inputs.nixpkgs.lib;
       cargoNix = ./Cargo.nix;
-      # What the pair launcher starts both processes with: the admission
-      # every frame between them is read and written within, and the text
-      # budget the translator starts with, its own setting on the meta socket
-      # thereafter.
-      pairing = {
-        frameDeadlineMilliseconds = 70000;
-        frameCapacityBytes = 8388608;
-        retryDelayMilliseconds = 25;
-        textNodeLimit = 1048576;
-        textDepthLimit = 64;
-      };
       workspaces = lib.genAttrs base.lib.systems (
         system:
         let
-          pkgs = base.lib.contexts.${system}.pkgs;
+          context = base.lib.contexts.${system};
+          pkgs = context.pkgs;
           composed = base.lib.workspace.${system} { inherit cargoNix; };
-          # A member built with the features its binaries are written for:
-          # the daemon's plain, the translator's with text.
-          daemon = composed.binaries "codex-harness-nexus-daemon" [ ];
-          built = composed.binaries "codex-harness-translator" [ "default" "text" ];
+          generated = composed.workspace;
+          # A member built with the features its binaries are written for.
+          # Its crates are the base's, under the feature set name this build
+          # takes: the daemon's plain, the CLI's datom.
+          memberWith = composed.binaries;
+          daemon = memberWith "codex-harness-nexus" [ ];
+          built = memberWith "codex-harness-nexus-translator" [ "default" "text" ];
           translator = pkgs.runCommand "codex-harness-translator" { } ''
             mkdir -p "$out/bin"
             cp ${built}/bin/codex-harness-translator "$out/bin/codex-harness-translator"
           '';
           cli = pkgs.runCommand "codex-harness-nexus-cli" { } ''
             mkdir -p "$out/bin" "$out/libexec"
-            for executable in codex-harness codex-harness-meta codex-harness-hook; do
+            for executable in codex-harness codex-harness-meta codex-harness-place codex-harness-configuration; do
               cp ${built}/bin/$executable "$out/bin/$executable"
             done
             cp ${built}/bin/codex-harness-pair "$out/libexec/codex-harness-pair-launcher"
@@ -46,11 +52,7 @@
             exec ${cli}/libexec/codex-harness-pair-launcher "$1" \
               ${daemon}/bin/codex-harness-nexus \
               ${translator}/bin/codex-harness-translator \
-              ${toString pairing.frameDeadlineMilliseconds} \
-              ${toString pairing.frameCapacityBytes} \
-              ${toString pairing.retryDelayMilliseconds} \
-              ${toString pairing.textNodeLimit} \
-              ${toString pairing.textDepthLimit}
+              70000 8388608 25 1048576 64
           '';
           default = pkgs.symlinkJoin {
             name = "codex-harness-nexus";
@@ -58,57 +60,96 @@
           };
         in
         {
-          inherit daemon translator cli pair default;
-          # The member's own package is its binaries with text, never with
-          # default features alone.
-          codex-harness-translator = built;
+          packages = { inherit daemon translator cli pair default; };
+          inherit generated;
         }
       );
       workspace = base.lib.workspaceOutputs {
         inherit cargoNix;
-        # The translator's lanes, its process and its CLIs are written for
-        # text, so its tests are built with it.
+        # The tests are written for every feature on, as `cargo test
+        # --workspace --all-features` ran them.
         memberChecks =
-          { check, ... }:
-          {
-            codex-harness-translator = check "codex-harness-translator" [ "default" "text" ];
-          };
+          { pkgs, workspace, check, ... }:
+          lib.mapAttrs (
+            name: member:
+            let
+              packageId = member.packageId;
+              features = lib.attrNames (workspace.internal.crates.${packageId}.features or { });
+              # The base's own test build, so its dependencies are the base's derivations.
+              tests = (check name features).tests;
+            in
+            pkgs.runCommand "check-${name}" { passthru = { inherit tests; }; } ''
+              cp -r ${tests.src} "$NIX_BUILD_TOP/source"
+              chmod -R u+w "$NIX_BUILD_TOP/source"
+              cd "$NIX_BUILD_TOP/source"
+              mkdir -p "$(cat ${tests}/target-tmpdir)"
+              for binary in ${tests}/tests/*; do
+                echo "running $(basename "$binary")"
+                "$binary"
+              done
+              touch $out
+            ''
+          ) workspace.workspaceMembers;
         extraChecks =
-          { pkgs, toolchain, ... }:
-          {
+          { pkgs, workspace, toolchain, doc, ... }:
+          let
+            lintChecks = lib.listToAttrs (
+            lib.concatMap (member: [
+              { name = "doc-${member}"; value = doc member (lib.attrNames (workspace.internal.crates.${workspace.workspaceMembers.${member}.packageId}.features or { })) [ "-D" "warnings" ]; }
+            ]) (lib.attrNames workspace.workspaceMembers)
+          );
+            package = (workspaces.${pkgs.stdenv.hostPlatform.system}).packages.default;
+            generator = ethos-zero.packages.${pkgs.stdenv.hostPlatform.system}.default;
+            # Local imports are resolved across the declarations of one crate.
+            # Keep each filename: Ethos maps its stem to its Rust namespace.
+            contractGroups = {
+              contract = [
+                { declaration = ./crates/contract/ethos/signal.ethos; committed = ./crates/contract/src/generated/signal.rs; }
+                { declaration = ./crates/contract/ethos/meta.ethos; committed = ./crates/contract/src/generated/meta.rs; }
+                { declaration = ./crates/contract/ethos/matrix.ethos; committed = ./crates/contract/src/generated/matrix.rs; }
+                { declaration = ./crates/contract/ethos/emission.ethos; committed = ./crates/contract/src/generated/emission.rs; }
+              ];
+            };
+            checkGroup = crate: declarations:
+              let
+                fileName = c: baseNameOf (toString c.declaration);
+                roots = pkgs.linkFarm "${crate}-declarations" (map (c: {
+                  name = fileName c;
+                  path = c.declaration;
+                }) declarations);
+                generated = pkgs.runCommand "${crate}-contracts" {
+                  inherit generator roots;
+                  configuration = ./checks/configuration;
+                } (builtins.readFile ./checks/generated-contract.sh);
+                comparison = c:
+                  let name = lib.removeSuffix ".ethos" (fileName c);
+                  in lib.nameValuePair "${crate}-${name}-generated" (pkgs.runCommand "${crate}-${name}-generated" { } ''
+                    cmp ${generated}/${name}.rs ${c.committed}
+                    touch "$out"
+                  '');
+              in map comparison declarations;
+            checked = lib.listToAttrs (lib.concatLists (lib.mapAttrsToList checkGroup contractGroups));
+          in
+          checked
+          // lintChecks
+          // {
             fmt = pkgs.runCommand "codex-harness-nexus-fmt" { nativeBuildInputs = [ toolchain ]; } ''
-              cd ${./crates}
-              rustfmt --edition 2024 --check \
-                codex-harness-nexus/src/{lib,carried,diagnosing,folded,installing,naming,nexus,store,views,watching}.rs \
-                codex-harness-translator/src/{lib,emitting,hook,installing,rollout,translating}.rs \
-                codex-harness-translator/src/bin/{codex-harness,codex-harness-meta,codex-harness-translator,codex-harness-pair,codex-harness-hook}.rs \
-                codex-harness-nexus-daemon/src/{lib,bootstrap,emitting,main,serving,waking}.rs \
-                codex-harness-nexus-daemon/tests/{bootstrap_order,lane_failure}.rs
+              export HOME="$TMPDIR"
+              cd ${./.}
+              cargo fmt --all --check
               touch "$out"
             '';
-            generated = pkgs.runCommand "codex-harness-nexus-generated" {
-              nativeBuildInputs = [ ethos.packages.${pkgs.stdenv.hostPlatform.system}.ethos-zero ];
+            generated = pkgs.runCommand "codex-harness-generated-contracts" {
+              contracts = lib.attrValues checked;
             } ''
-              # The generator reads its limits from its configuration.
-              mkdir -p "$PWD/configuration/nexus"
-              echo '{ 4096 4096 4096 }' > "$PWD/configuration/nexus/ethos-zero.datom"
-              export XDG_CONFIG_HOME="$PWD/configuration"
-              core=${./crates/codex-harness-nexus/ethos}
-              ethos-zero "Generate.{ [ $core/emission.ethos $core/folding.ethos $core/memory.ethos $core/operation.ethos $core/runtime.ethos ] $PWD/generated }"
-              for file in emission folding memory operation runtime; do
-                diff -u ${./crates/codex-harness-nexus/src/generated}/$file.rs generated/$file.rs
-              done
-              ethos-zero "Generate.{ [ ${./crates/codex-harness-translator/ethos}/rollout.ethos ] $PWD/generated }"
-              diff -u ${./crates/codex-harness-translator/src/generated}/rollout.rs generated/rollout.rs
-              ethos-zero "Generate.{ [ ${./crates/codex-harness-translator/ethos}/hook.ethos ] $PWD/generated }"
-              diff -u ${./crates/codex-harness-translator/src/generated}/hook.rs generated/hook.rs
+              for contract in $contracts; do test -e "$contract"; done
               touch "$out"
             '';
           };
       };
     in
     {
-      packages = lib.mapAttrs (system: packages: workspace.packages.${system} // packages) workspaces;
+      packages = lib.mapAttrs (system: built: workspace.packages.${system} // built.packages) workspaces;
       inherit (workspace) checks devShells;
     };
 }

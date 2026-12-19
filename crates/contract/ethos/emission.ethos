@@ -1,0 +1,46 @@
+Emission
+[ signal:[ Server Quota ]
+  :harness:[ SessionId Transcripts Offset Event ]
+  :capsule:signal:[ Directory Model ModelId ]
+  :message:signal:[ Message ] ]
+[ ThreadStart.{ Server Directory Model ModelId }
+  ThreadUnload.{ Server SessionId }
+  ThreadResume.{ Server SessionId Model ModelId }
+  ThreadArchive.{ Server SessionId }
+  LoadedList.{ Server }
+  TurnStart.{ Server SessionId Message }
+  TurnInterrupt.{ Server SessionId }
+  RateLimitsRead.{ Server }
+  ResetConsume.{ Server }
+  Follow.{ Transcripts SessionId Offset } ]
+[ Starting.[
+    Started.SessionId
+    Unstarted.Integer ]
+  Stopping.[
+    Stopped
+    Unstopped.Integer ]
+  Resuming.[
+    Resumed
+    Unresumed.Integer ]
+  Ending.[
+    Ended
+    Unended.Integer ]
+  Listing.[
+    Loaded.⟦ SessionId ⟧
+    Unlisted.Integer ]
+  Sending.[
+    Sent
+    Unsent.Integer ]
+  Interrupting.[
+    Interrupted
+    Uninterrupted.Integer ]
+  Metering.[
+    Metered.Quota
+    Unmetered.Integer ]
+  Redeeming.[
+    Redeemed
+    Unredeemed.Integer ]
+  Following.[
+    Followed.{ ⟦ Event ⟧ Offset }
+    Unfollowed.Integer ] ]
+[]

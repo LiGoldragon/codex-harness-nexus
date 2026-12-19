@@ -1,0 +1,64 @@
+[package]
+name = "codex-harness-nexus-translator"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+# The translator holds every Codex word: the contract's `codex` feature turns
+# them on, under this crate's `text`.
+[lib]
+name = "codex_harness_translator"
+
+[dependencies]
+codex-harness-nexus-wire = { path = "../wire" }
+codex-harness-contract = { path = "../contract" }
+nexus-exchange.workspace = true
+shared-translator.workspace = true
+translator-client.workspace = true
+translator-serving.workspace = true
+signal.workspace = true
+
+[dev-dependencies]
+nexus.workspace = true
+codex-harness-contract = { path = "../contract" }
+rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
+protos.workspace = true
+datom-codec.workspace = true
+capsule.workspace = true
+message.workspace = true
+harness.workspace = true
+loom.workspace = true
+
+[features]
+default = []
+text = ["codex-harness-contract/codex", "shared-translator/text", "translator-client/datom", "translator-serving/text"]
+
+[[bin]]
+name = "codex-harness"
+path = "src/bin/codex-harness.rs"
+required-features = ["text"]
+
+[[bin]]
+name = "codex-harness-meta"
+path = "src/bin/codex-harness-meta.rs"
+required-features = ["text"]
+
+[[bin]]
+name = "codex-harness-place"
+path = "src/bin/codex-harness-place.rs"
+required-features = ["text"]
+
+[[bin]]
+name = "codex-harness-translator"
+path = "src/bin/codex-harness-translator.rs"
+required-features = ["text"]
+
+[[bin]]
+name = "codex-harness-pair"
+path = "src/bin/codex-harness-pair.rs"
+required-features = ["text"]
+
+[[bin]]
+name = "codex-harness-configuration"
+path = "src/bin/codex-harness-configuration.rs"
+required-features = ["text"]
