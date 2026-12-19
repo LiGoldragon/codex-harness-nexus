@@ -51,8 +51,8 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "capsule-contract"
-version = "1.2.4"
-source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=e2edf143424337cc974f2da8ff99a016830988f7#e2edf143424337cc974f2da8ff99a016830988f7"
+version = "1.2.5"
+source = "git+https://github.com/LiGoldragon/capsule-nexus?rev=e536d5da838f36237e008fcb1711781c2ae73c99#e536d5da838f36237e008fcb1711781c2ae73c99"
 dependencies = [
  "datom-codec",
  "harness-nexus-library",
@@ -78,7 +78,7 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "codex-harness-contract"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "capsule-contract",
  "datom-codec",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-translator"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "codex-harness-contract",
  "codex-harness-nexus-wire",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness-nexus-wire"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "capsule-contract",
  "codex-harness-contract",
@@ -329,7 +329,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "loom"
 version = "1.2.0"
-source = "git+https://github.com/LiGoldragon/message-nexus?rev=2192306ef1e1ab3716307fce382aa509b62f86fa#2192306ef1e1ab3716307fce382aa509b62f86fa"
+source = "git+https://github.com/LiGoldragon/message-nexus?rev=78a777cc4d7981faf47106f9f1096bc22d6ca41f#78a777cc4d7981faf47106f9f1096bc22d6ca41f"
 dependencies = [
  "datom-codec",
  "protos",
@@ -355,7 +355,7 @@ dependencies = [
 [[package]]
 name = "message"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/message-nexus?rev=2192306ef1e1ab3716307fce382aa509b62f86fa#2192306ef1e1ab3716307fce382aa509b62f86fa"
+source = "git+https://github.com/LiGoldragon/message-nexus?rev=78a777cc4d7981faf47106f9f1096bc22d6ca41f#78a777cc4d7981faf47106f9f1096bc22d6ca41f"
 dependencies = [
  "datom-codec",
  "loom",

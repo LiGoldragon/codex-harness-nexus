@@ -1,5 +1,27 @@
 # Upgrades
 
+## 1.2.8 — a revision: one revision of the Capsule's contract, `message` and `loom`
+
+**Nothing moves together on the wire.** No type, input or output changes: the
+contracts, their digests and the Matrix file's format are 1.2.7's, and a 1.2.7
+peer and a 1.2.8 peer speak the same wire. Every member is 1.2.8. The tests
+follow in codex-harness-nexus-tests 0.3.6.
+
+| Greeting | 1.2.7 | 1.2.8 |
+|---|---|---|
+| public socket | `8241496181835172281` | `8241496181835172281` (unchanged) |
+| meta socket | `-9000598215315280011` | `-9000598215315280011` (unchanged) |
+
+- **One revision of each in the lock.** The Capsule's contract is repinned from
+  capsule-nexus `e2edf14` (1.2.4) to `e536d5d` (Capsule 1.2.5), and `message`
+  and `loom` from message-nexus `2192306` to `78a777c`; `Cargo.lock` holds a
+  single `capsule-contract`, a single `message` and a single `loom`. Cargo.nix
+  and crate-hashes.json are regenerated.
+- **Pins.** capsule-nexus `e536d5d`, message-nexus `78a777c` (`loom` and
+  `message`); unchanged: harness-nexus-library `1baa0d9`, signal `f8483cd`,
+  nexus `7708f8f`, translator `ec49803` and `1c5c8f1`, datom-codec `f95ddde`,
+  protos `e1d7e96`.
+
 ## 1.2.7 — a revision: a socket reached but slow stays as it was; a Server time above zero
 
 **Nothing moves together on the wire.** No type, input or output changes, on

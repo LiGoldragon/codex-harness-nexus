@@ -1,8 +1,8 @@
-# Codex Harness Nexus 1.2.7
+# Codex Harness Nexus 1.2.8
 
 From Notion codex-harness-nexus 1.7.0 (with harness-nexus 1.6.0, translator
-0 and capsule-nexus 1.6.0, the Capsule's contract at capsule-nexus 1.2.4,
-`e2edf14`). 1.0.0 was drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
+0 and capsule-nexus 1.6.0, the Capsule's contract at capsule-nexus 1.2.5,
+`e536d5d`). 1.0.0 was drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
 Latest, its Matrix file and one answer; 1.1.1 was a revision on the audit of
 tranche 2. 1.2.0 moves the Matrix file, both signals and the emission: a
 Follow carries its own time and ends Quiet; a Server is a socket and the time
@@ -50,6 +50,9 @@ connect that itself fails is `Unadmitted` and puts a socket's sessions Down
 (a socket reached that refuses or answers late, to its handshake or to its
 list, leaves them as they were); a Server time of zero or less is not kept, as
 a Follow time of zero or less is not.
+1.2.8 repins the Capsule's contract to capsule-nexus 1.2.5 and `message` and
+`loom` to message-nexus `78a777c`, so that the lock holds one revision of each;
+no type moves.
 
 ## One Nexus, one translator
 
@@ -83,9 +86,9 @@ Tokens Failure Transcripts Offset WorkId Event` from harness-nexus-library
 1.3.0 strictly (a `Failed` ends a turn as a `TurnEnded` does) and whose
 `State::down` rests a session whose harness went down; `Model Directory
 Latest Latests ModelId Milliseconds` from the Capsule's contract, a git
-dependency on capsule-nexus 1.2.4 (`e2edf14`); `ThreadName` from the Loom's
+dependency on capsule-nexus 1.2.5 (`e536d5d`); `ThreadName` from the Loom's
 library, `loom`, and `Message` from the message contract, `message`, both git
-dependencies on message-nexus 0.1.0 (`2192306`). A `Message` is
+dependencies on message-nexus 0.1.0 (`78a777c`). A `Message` is
 `Order`, `Question`, `Verbatim`, `Paraphrased`, `Notice` or `Result`, each
 holding a `Letter.{ Sender RequestId String }`: the thread it is from, the
 request it is, and its words.
