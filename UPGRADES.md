@@ -1,6 +1,6 @@
 # Upgrades
 
-## 1.3.0 — the repin of 82n3: Ethos Zero 52.0.1, Signal 18, Nexus 0.18, Translator 0.14.1, Capsule 1.3.1
+## 1.3.0 — the repin of 82n3: Ethos Zero 52.0.1, Signal 18, Nexus 0.18, Translator sub-crates `ff0629a` (root 0.14.0 `6c878ba`), Capsule 1.3.1
 
 **Move all peers together; a 1.2.8 peer does not greet.** The greeting is now
 the `Input`'s digest composed with the `Output`'s (`<Input as Greeting>::GREETING`);

@@ -54,7 +54,7 @@ a Follow time of zero or less is not.
 no type moves.
 1.3.0 is the repin of 82n3: Ethos Zero 52.0.1, signal 18, nexus 0.18, the
 translator sub-crates at `ff0629a` (the root held at `6c878ba`), the Capsule
-at 1.3.0, harness-nexus-library 1.1.0 and `message` and `loom` from
+at 1.3.1, harness-nexus-library 1.1.0 and `message` and `loom` from
 signal-message-nexus. No type moves, so the Matrix file's format is 1.2.8's and
 a file of 1.2.8 reads; the greetings move, since every type now bears a
 `Contracted` digest and each `Input` greets with `Greeting`. The emission's ten
