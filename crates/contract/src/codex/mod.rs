@@ -18,12 +18,15 @@
 //!   outcome carries something;
 //! - Codex refuses with a JSON-RPC error: the emission's `Un…` outcome,
 //!   carrying Codex's error code, and no other number;
-//! - the Server cannot be reached, does not take the upgrade, or the
-//!   emission's time is spent before its request is written: no outcome,
-//!   `Unobserved.Rejected.Unadmitted`, as nothing was done;
-//! - the connection breaks after the request was written, the answer cannot
-//!   be read, or it does not come within the emission's time: no outcome,
-//!   `Unobserved.Unanswered`, as the call may have been made.
+//! - the socket cannot be connected to, within the emission's time: no
+//!   outcome, `Unobserved.Rejected.Unadmitted`, as nothing was done; this is
+//!   the only way an emission is `Unadmitted`;
+//! - the socket is reached, and then it does not take the upgrade, does not
+//!   answer the `initialize` within the emission's time, the time is spent
+//!   between the steps or before a request is written, the connection
+//!   breaks, the answer cannot be read, or it does not come within the
+//!   emission's time: no outcome, `Unobserved.Unanswered`, as the call may
+//!   have been made.
 //!
 //! One emission has one time, the Server's Milliseconds, from its beginning:
 //! every call it makes, the opening of a connection among them, shares it

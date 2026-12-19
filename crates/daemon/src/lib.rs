@@ -30,8 +30,10 @@
 //! At its start, before any input is answered, the Nexus asks each socket a
 //! session is kept on which sessions are loaded, as a List does: a session is
 //! Up where Codex lists it loaded, Down where it does not; a socket that
-//! cannot be reached loads nothing, so its sessions are Down, and one that
-//! refuses or gives no answer in time leaves its sessions as they were. Then
+//! cannot be reached, where the connect itself fails, loads nothing, so its
+//! sessions are Down, and one that is reached and refuses or gives no answer
+//! in time, to its handshake or to the list, leaves its sessions as they
+//! were. Then
 //! each session's rows after the offset written are read again. Its
 //! translator is started beside it, and may not listen yet: an emission no
 //! translator took is emitted again, after the admission's retry delay,
@@ -60,7 +62,7 @@ use codex_harness::signal::{
     Adopt_Data, Failed_Data, Observed, Output, Presence, Quota, Send_Data, Server, Socket,
     Start_Data,
 };
-use codex_harness::FollowTime;
+use codex_harness::Timed;
 use codex_harness_nexus_wire::matrix_file::{Matrix, MatrixFile};
 use codex_harness_nexus_wire::{CodexHarnessNexus, ValidAdmission};
 use futures_util::stream::{self, StreamExt};
@@ -597,10 +599,12 @@ impl<Carrying: Emitter> Codex<Carrying> {
     }
 
     /// What a socket's list tells: the sessions loaded there; nothing loaded
-    /// where the socket cannot be reached (`Unadmitted`: the translator could
-    /// not open it, within the time), reported; nothing told where it
-    /// refused, gave no answer in time, or the emission went otherwise
-    /// unobserved, reported, and its sessions are as they were.
+    /// where the socket cannot be reached (`Unadmitted`: the connect itself
+    /// failed, within the time, and nothing was done), reported; nothing told
+    /// where the socket was reached and refused, gave no answer in time, to
+    /// its handshake or to the list, or the emission went otherwise
+    /// unobserved (`Unanswered`), reported, and its sessions are as they
+    /// were.
     fn loaded(server: Server, listed: Result<Listing_Data, Output>) -> (Socket, SocketListing) {
         let listing = match listed {
             Ok(Listing_Data::Loaded(sessions)) => SocketListing::Loaded(sessions),
@@ -1113,9 +1117,10 @@ impl<Carrying: Emitter> codex_harness::signal::Answering for Codex<Carrying> {
     }
 
     /// Each session is Up where Codex lists it loaded on its socket, Down
-    /// where it does not. A socket that cannot be reached loads nothing: its
-    /// sessions are Down. One that refuses, or gives no answer in time,
-    /// leaves its sessions as they were. Every session kept is answered, and
+    /// where it does not. A socket that cannot be reached, where the connect
+    /// itself fails, loads nothing: its sessions are Down. One that is
+    /// reached and refuses, or gives no answer in time, to its handshake or
+    /// to the list, leaves its sessions as they were. Every session kept is answered, and
     /// one Up whose Follow ended on its own is followed again.
     fn list(&self) -> Result<Vec<Observed>, Output> {
         let loaded = self
@@ -1279,29 +1284,16 @@ impl<Carrying: Emitter> Codex<Carrying> {
 /// it lives. The file is written first: one that cannot be written is
 /// reported, answered `Unconfigured`, and nothing changes. A
 /// `Configure.Transcripts` follows again each session Up whose Follow ended
-/// on its own. A Follow time of
-/// zero or less is not kept: it is reported, answered `Unconfigured`, and
-/// nothing changes. A Server time of zero or less is kept, as the Notion
-/// draws no refusal of it, and reported: every call to that Server is
-/// bounded by it, so none is begun.
+/// on its own. A Follow time or a Server time of zero or less is not kept:
+/// it is reported, answered `Unconfigured`, and nothing changes.
 impl<Carrying: Emitter> codex_harness::meta::Answering for Codex<Carrying> {
     fn configure(&self, set: &Set) -> Result<Set, codex_harness::meta::Output> {
-        if let Set::FollowTime(milliseconds) = set {
-            if !milliseconds.is_kept() {
-                eprintln!(
-                    "Codex Harness Nexus does not keep a Follow time of {}, zero or less: nothing changes",
-                    milliseconds.0
-                );
-                return Err(codex_harness::meta::Output::Unconfigured);
-            }
-        }
-        if let Set::Server(server) = set {
-            if server.milliseconds.0 <= 0 {
-                eprintln!(
-                    "Codex Harness Nexus keeps a Server time of {}, zero or less, on {}: it leaves no call any time, so every emission to it is Unadmitted at once",
-                    server.milliseconds.0, server.socket.0
-                );
-            }
+        if let Some((time, milliseconds)) = set.unkept_time() {
+            eprintln!(
+                "Codex Harness Nexus does not keep a {time} of {}, zero or less: nothing changes",
+                milliseconds.0
+            );
+            return Err(codex_harness::meta::Output::Unconfigured);
         }
         let mut working = self.working();
         let mut configured = working.matrix.clone();

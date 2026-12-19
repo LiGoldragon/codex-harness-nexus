@@ -68,12 +68,14 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// Nothing was done: the request never reached Codex.
+    /// Nothing was done: the socket could not be connected to, so no request
+    /// reached Codex. Only the connect itself fails so; every failure after
+    /// the socket is reached is `unanswered`, or Codex's own refusal.
     fn unadmitted() -> Self {
         Self::Unobserved(Unobserved::Rejected(Rejection::Unadmitted))
     }
 
-    /// The request may have reached Codex.
+    /// The socket was reached, and the call may have been made.
     pub fn unanswered() -> Self {
         Self::Unobserved(Unobserved::Unanswered)
     }
@@ -292,25 +294,32 @@ impl Connection {
     /// none is begun once it is spent. The connection's reader reads without
     /// a bound once it is open; each answer is waited for within its call's
     /// time.
+    ///
+    /// Only the connect itself fails `Unadmitted`: the socket is not reached,
+    /// and nothing was done. A failure after the socket is reached, at the
+    /// upgrade or the `initialize`, a deadline spent between the steps
+    /// included, is `Unanswered`, or the refusal Codex gave with its code:
+    /// the socket answers, or may have, and is not one that cannot be
+    /// reached.
     fn opened(socket: &str, deadline: &Deadline, time: Duration) -> Result<Arc<Self>, Failure> {
-        let left = || deadline.left().ok_or_else(Failure::unadmitted);
-        let mut stream = Self::connected(socket, left()?).map_err(|_| Failure::unadmitted())?;
+        let mut stream = deadline
+            .left()
+            .and_then(|left| Self::connected(socket, left).ok())
+            .ok_or_else(Failure::unadmitted)?;
+        let left = || deadline.left().ok_or_else(Failure::unanswered);
+        let unanswered = |_| Failure::unanswered();
         stream
             .set_write_timeout(Some(left()?))
-            .map_err(|_| Failure::unadmitted())?;
+            .map_err(unanswered)?;
         framing::send(&mut stream, framing::upgrade_request(CLIENT).as_bytes())
-            .map_err(|_| Failure::unadmitted())?;
-        stream
-            .set_read_timeout(Some(left()?))
-            .map_err(|_| Failure::unadmitted())?;
-        if !framing::upgraded(&mut stream).map_err(|_| Failure::unadmitted())? {
-            return Err(Failure::unadmitted());
+            .map_err(unanswered)?;
+        stream.set_read_timeout(Some(left()?)).map_err(unanswered)?;
+        if !framing::upgraded(&mut stream).map_err(unanswered)? {
+            return Err(Failure::unanswered());
         }
-        stream
-            .set_read_timeout(None)
-            .map_err(|_| Failure::unadmitted())?;
-        let reading = stream.try_clone().map_err(|_| Failure::unadmitted())?;
-        let (breaking, unbroken) = std::io::pipe().map_err(|_| Failure::unadmitted())?;
+        stream.set_read_timeout(None).map_err(unanswered)?;
+        let reading = stream.try_clone().map_err(unanswered)?;
+        let (breaking, unbroken) = std::io::pipe().map_err(unanswered)?;
         let connection = Arc::new(Self {
             socket: socket.to_owned(),
             writer: Mutex::new(stream),
@@ -331,14 +340,14 @@ impl Connection {
                 version: env!("CARGO_PKG_VERSION"),
             },
         };
+        // Opened but not initialized: the socket was reached, so the failure
+        // is the call's own, unanswered or Codex's refusal.
         let initialized = connection
             .call("initialize", Some(initialize), deadline)
             .and_then(|_| connection.notify("initialized", deadline));
-        // Opened but not initialized: the emission's own request was never
-        // written, so nothing was done.
-        if initialized.is_err() {
+        if let Err(failure) = initialized {
             connection.recycle();
-            return Err(Failure::unadmitted());
+            return Err(failure);
         }
         Ok(connection)
     }
@@ -352,9 +361,10 @@ impl Connection {
     }
 
     /// The request written under a number of its own, and its answer waited
-    /// for within what is left of the time. None is written once the time is
-    /// spent, as nothing would be done. A request whose answer outlasts the
-    /// time is unanswered, as it may have been made, and its waiter is
+    /// for within what is left of the time. The socket was reached, so no
+    /// failure here is `Unadmitted`: a request not written, for the time
+    /// spent or the connection broken, is unanswered as well. A request whose
+    /// answer outlasts the time is unanswered, as it may have been made, and its waiter is
     /// forgotten; the connection is kept, with every thread it holds. A
     /// request that cannot be written whole is unanswered too, and the
     /// connection, whose frames a part of one now breaks, is recycled.
@@ -368,7 +378,7 @@ impl Connection {
         let id = {
             let mut pending = locked(&self.pending);
             if pending.broken {
-                return Err(Failure::unadmitted());
+                return Err(Failure::unanswered());
             }
             pending.last += 1;
             let id = pending.last;
@@ -379,7 +389,7 @@ impl Connection {
         let text = serde_json::to_string(&Request { id, method, params });
         let (Ok(text), Some(left)) = (text, deadline.left()) else {
             forget();
-            return Err(Failure::unadmitted());
+            return Err(Failure::unanswered());
         };
         if self.write(&text, id as u32, left).is_err() {
             forget();
@@ -401,11 +411,11 @@ impl Connection {
     }
 
     /// A notification, which no answer follows, written within what is left
-    /// of the time.
+    /// of the time; unanswered where it is not written.
     fn notify(&self, method: &str, deadline: &Deadline) -> Result<(), Failure> {
         let text = serde_json::to_string(&Notification { method });
         let (Ok(text), Some(left)) = (text, deadline.left()) else {
-            return Err(Failure::unadmitted());
+            return Err(Failure::unanswered());
         };
         self.write(&text, 0, left).map_err(|_| {
             self.recycle();

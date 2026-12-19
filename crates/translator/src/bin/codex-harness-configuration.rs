@@ -9,11 +9,8 @@
 //! id, one for a model's variant at most (the last written stands), a model
 //! with none not launched; and how long a Follow waits for its rollout to
 //! grow, above zero. Every value is given here: none is written in code.
-//! A Follow time of zero or less is refused, and nothing is written: the
-//! Nexus would not start from it.
-//!
-//! A Server time of zero or less is written, as the Nexus keeps one, and
-//! reported: it leaves no call to that Server any time.
+//! A Follow time or a Server time of zero or less is refused, and nothing is
+//! written: the Nexus would not start from it.
 //!
 //! Only the Nexus writes over its Matrix file. Where a file is there, of any
 //! format, this tool refuses and writes nothing, before it writes anything
@@ -34,14 +31,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let configuration =
         shared_translator::decode::<Configuration>(&text, &mut ValidTextBudget::MAXIMUM.budget())
             .map_err(|error| format!("not a Configuration: {error:?}"))?;
-    if configuration.server.milliseconds.0 <= 0 {
-        eprintln!(
-            "a Server time of {}, zero or less, leaves no call to {} any time",
-            configuration.server.milliseconds.0, configuration.server.socket.0
-        );
-    }
-    // Refused as the file tells it: a file there, or a Follow time of zero
-    // or less.
+    // Refused as the file tells it: a file there, or a Follow time or a
+    // Server time of zero or less.
     MatrixFile::at(path)
         .create(&Matrix::of(configuration))
         .map_err(|error| error.to_string())?;

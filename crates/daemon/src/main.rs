@@ -21,10 +21,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     shared_translator::placement::Preparable::prepare_for_start(&place.place)
         .map_err(|error| format!("place preparation failed: {error}"))?;
     // The Nexus does not start without its Matrix: the file in its place's
-    // state directory, of this format, its Follow time above zero. A file of
-    // an earlier format, or with a Follow time of zero or less, is refused
-    // and left as it is; the place is given a new one by the configuration
-    // tool.
+    // state directory, of this format, its Follow time and its Server time
+    // above zero. A file of an earlier format, or with either time of zero
+    // or less, is refused and left as it is; the place is given a new one by
+    // the configuration tool.
     let matrix_file = MatrixFile::in_state(&shared_translator::placement::state_path(&place.place));
     let matrix = matrix_file
         .read()

@@ -15,14 +15,15 @@
 //! mark of the type it holds, as the nexus library offers none: an earlier
 //! format is told by its failing to restore, not by a digest.
 //!
-//! A Matrix whose Follow time is zero or less is neither read nor created:
-//! the Nexus does not start from it, and the configuration tool writes
-//! nothing.
+//! A Matrix whose Follow time or Server time is zero or less is neither read
+//! nor created: the Nexus does not start from it, and the configuration tool
+//! writes nothing. The rule is written once, for both times
+//! (`codex_harness::KeptTime`).
 
 use capsule::signal::{Latests, Milliseconds};
 use codex_harness::matrix::{Configuration, Kept, Resets, Sessions};
 use codex_harness::signal::Observed;
-use codex_harness::FollowTime;
+use codex_harness::{Time, Timed};
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -116,9 +117,11 @@ pub enum MatrixFileError {
     Unarchived { path: PathBuf, error: String },
     /// A file is there already, and only the Nexus writes over it.
     Present { path: PathBuf },
-    /// The configuration's Follow time is zero or less, which is not kept.
-    FollowTimeNotKept {
+    /// The configuration's Follow time or Server time is zero or less, which
+    /// is not kept.
+    TimeNotKept {
         path: PathBuf,
+        time: Time,
         milliseconds: Milliseconds,
     },
 }
@@ -137,9 +140,13 @@ impl std::fmt::Display for MatrixFileError {
                 "{}: a Matrix file is there already; only the Nexus writes over it",
                 path.display()
             ),
-            Self::FollowTimeNotKept { path, milliseconds } => write!(
+            Self::TimeNotKept {
+                path,
+                time,
+                milliseconds,
+            } => write!(
                 formatter,
-                "{}: the Follow time {} is zero or less, and a Follow time is kept only above zero",
+                "{}: the {time} {} is zero or less, and a time is kept only above zero",
                 path.display(),
                 milliseconds.0
             ),
@@ -166,8 +173,8 @@ impl MatrixFile {
     }
 
     /// The archive at the path, restored; a file of an earlier format is
-    /// refused, `Unarchived`, and one whose Follow time is zero or less,
-    /// `FollowTimeNotKept`.
+    /// refused, `Unarchived`, and one whose Follow time or Server time is
+    /// zero or less, `TimeNotKept`.
     pub fn read(&self) -> Result<Matrix, MatrixFileError> {
         let bytes = std::fs::read(&self.path).map_err(|error| self.unreachable(error))?;
         let matrix = Signal::<Matrix>::from(bytes).restore().map_err(|error| {
@@ -176,20 +183,20 @@ impl MatrixFile {
                 error: error.to_string(),
             }
         })?;
-        self.follow_time_kept(&matrix)?;
+        self.times_kept(&matrix)?;
         Ok(matrix)
     }
 
-    /// The Matrix's Follow time, where it is kept: above zero.
-    fn follow_time_kept(&self, matrix: &Matrix) -> Result<(), MatrixFileError> {
-        let milliseconds = matrix.configuration.milliseconds;
-        if milliseconds.is_kept() {
-            Ok(())
-        } else {
-            Err(MatrixFileError::FollowTimeNotKept {
+    /// The Matrix's Follow time and Server time, where each is kept: above
+    /// zero.
+    fn times_kept(&self, matrix: &Matrix) -> Result<(), MatrixFileError> {
+        match matrix.configuration.unkept_time() {
+            None => Ok(()),
+            Some((time, milliseconds)) => Err(MatrixFileError::TimeNotKept {
                 path: self.path.clone(),
+                time,
                 milliseconds,
-            })
+            }),
         }
     }
 
@@ -206,15 +213,15 @@ impl MatrixFile {
 
     /// The first Matrix of a place, written only where there is none. A file
     /// there is found first, `Present`, and nothing is written; a Follow time
-    /// of zero or less is refused, `FollowTimeNotKept`, and nothing is
-    /// written. The Matrix is archived whole in a file of this writer's own
+    /// or a Server time of zero or less is refused, `TimeNotKept`, and nothing
+    /// is written. The Matrix is archived whole in a file of this writer's own
     /// beside the path, named by the temporary-file library, so a Nexus
     /// writing at the same time loses nothing; then it is linked to the path,
     /// which the file system refuses where a file came there meanwhile,
     /// `Present`; the file of its own is removed where it does not become
     /// the file.
     pub fn create(&self, matrix: &Matrix) -> Result<(), MatrixFileError> {
-        self.follow_time_kept(matrix)?;
+        self.times_kept(matrix)?;
         self.absent()?;
         match self.archived_beside(matrix)?.persist_noclobber(&self.path) {
             Ok(_) => Ok(()),

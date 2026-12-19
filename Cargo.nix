@@ -320,7 +320,7 @@ rec {
       };
       "codex-harness-contract" = rec {
         crateName = "codex-harness-contract";
-        version = "1.2.6";
+        version = "1.2.7";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/contract; };
         libName = "codex_harness";
@@ -416,7 +416,7 @@ rec {
       };
       "codex-harness-nexus" = rec {
         crateName = "codex-harness-nexus";
-        version = "1.2.6";
+        version = "1.2.7";
         edition = "2021";
         crateBin = [
           {
@@ -485,7 +485,7 @@ rec {
       };
       "codex-harness-nexus-translator" = rec {
         crateName = "codex-harness-nexus-translator";
-        version = "1.2.6";
+        version = "1.2.7";
         edition = "2021";
         crateBin = [
           {
@@ -565,7 +565,7 @@ rec {
       };
       "codex-harness-nexus-wire" = rec {
         crateName = "codex-harness-nexus-wire";
-        version = "1.2.6";
+        version = "1.2.7";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/wire; };
         libName = "codex_harness_nexus_wire";

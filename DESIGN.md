@@ -1,6 +1,6 @@
-# Codex Harness Nexus 1.2.6
+# Codex Harness Nexus 1.2.7
 
-From Notion codex-harness-nexus 1.7.0 (with harness-nexus 1.5.0, translator
+From Notion codex-harness-nexus 1.7.0 (with harness-nexus 1.6.0, translator
 0 and capsule-nexus 1.6.0, the Capsule's contract at capsule-nexus 1.2.4,
 `e2edf14`). 1.0.0 was drawn whole from 1.1.0 of the Notion, a new version line; 1.1.0 changed its
 Latest, its Matrix file and one answer; 1.1.1 was a revision on the audit of
@@ -45,6 +45,11 @@ before; the two greetings move with the contracts they import.
 1.2.6 writes no staging name in code: the Matrix file is staged, by the Nexus
 and by the configuration tool alike, in a file of its own that the
 temporary-file library names, in the file's directory; nothing else moves.
+1.2.7 builds what harness-nexus 1.6.0 changes, with no type moving: only a
+connect that itself fails is `Unadmitted` and puts a socket's sessions Down
+(a socket reached that refuses or answers late, to its handshake or to its
+list, leaves them as they were); a Server time of zero or less is not kept, as
+a Follow time of zero or less is not.
 
 ## One Nexus, one translator
 
@@ -131,7 +136,20 @@ goes on with the Matrix it holds. A `Configure` is written first: where the
 file cannot be written it is reported, answered `Unconfigured`, and nothing
 changes.
 
-### The Follow time, above zero, and set long
+### A time, above zero: the Follow time and the Server time
+
+Both times are kept only above zero, by one rule written once
+(`codex_harness::KeptTime`, on the Capsule's `Milliseconds`; `Timed` finds
+the first time of a `Configuration` or a `Set` that is not kept, `Time`
+names which). A `Configure.FollowTime` or `Configure.Server` whose time is
+zero or less is reported and answered `Unconfigured`, and nothing changes;
+`MatrixFile::create` refuses a Matrix with either and writes nothing
+(`TimeNotKept`), so the configuration tool refuses it; and `MatrixFile::read`
+refuses one too, so a first configuration with either does not start the
+Nexus, and the file is left as it is. A Server time of zero or less would
+leave no call any time.
+
+### The Follow time, set long
 
 A Follow is answered at once when its rollout grows, whatever its time: the
 time bounds only how long a Follow outlasts a session let go (stopped, reset
@@ -140,13 +158,7 @@ once found, not searched for again. So it is set long (the Notion's by-hand
 example is 600000, ten minutes). The time is configured, never written in
 code. A Follow waits for its time at most, and a time of zero or less is no
 time to wait: it would end every Follow Quiet at once and its loop emit the
-next at once. So it is not kept, by one rule written once (`codex_harness::FollowTime`,
-on the Capsule's `Milliseconds`, kept above zero): a `Configure.FollowTime`
-of zero or less is reported and answered `Unconfigured`, and nothing changes;
-`MatrixFile::create` refuses a Matrix that has one and writes nothing
-(`FollowTimeNotKept`), so the configuration tool refuses it; and
-`MatrixFile::read` refuses one too, so the Nexus does not start from it, and
-the file is left as it is.
+next at once. So it is not kept (above).
 
 ### One writer, no upgrade
 
@@ -183,9 +195,10 @@ Before any input is answered (`Codex::begin`, before either socket is
 accepted on), the Nexus emits `LoadedList` to each socket a session is kept
 on, as a `List` does (below, "A socket, asked"): each session is Up where
 Codex lists it loaded and Down where it does not (its state rests,
-`State::down`); a socket that cannot be reached loads nothing, so its
-sessions are Down; one that refuses or gives no answer in time leaves them
-as the file holds them. The Matrix is kept once the lists are applied. Then
+`State::down`); a socket that cannot be reached, where the connect itself
+fails, loads nothing, so its sessions are Down; one that is reached and
+refuses or gives no answer in time, to its handshake or to the list, leaves
+them as the file holds them. The Matrix is kept once the lists are applied. Then
 each session's rows after the offset written are read again: one Up is
 followed from that offset and on, and one Down is followed once, as an
 adopted one is, its rows read and then rested (an adopted session read once
@@ -233,8 +246,8 @@ At the start and at each `List`, each socket a session is kept on is asked
 | What the socket answers | Its sessions |
 |---|---|
 | `Loaded` | Up where listed, Down where not |
-| it cannot be reached: `Unobserved.Rejected.Unadmitted` (the translator could not connect, upgrade or initialize within the time) | Down: nothing is loaded there |
-| it refuses (`Unlisted.n`), gives no answer in time (`Unanswered`), or the emission goes otherwise unobserved (`Unsubmitted`, `Undecodable`) | as they were, reported on standard error |
+| it cannot be reached: `Unobserved.Rejected.Unadmitted` (the connect itself failed within the time: nothing was done) | Down: nothing is loaded there |
+| it is reached and refuses (`Unlisted.n`, at the list or at the `initialize`), refuses the upgrade, gives no answer in time (`Unanswered`, at the handshake or at any page), or the emission goes otherwise unobserved (`Unsubmitted`, `Undecodable`) | as they were, reported on standard error |
 
 A session Up, whether listed so or as it was, that no loop follows is
 followed again.
@@ -361,11 +374,14 @@ the pages of a `LoadedList`, or the `thread/read` and `turn/interrupt` of a
 write and connect is bounded by what is left of it: the connect by the
 socket's send timeout, which a Unix socket's connect waits by when the
 listener's backlog is full; the upgrade's write and read; each request's
-write; and the wait for each answer. None is begun once the time is spent:
-an opening, or a request, not begun is `Rejected.Unadmitted`, as nothing was
-done; an answer that does not come in time is `Unanswered`, its waiter
-forgotten (the call may have been made). A Server time of zero or less
-leaves no time, so every emission to it is `Unadmitted` at once. A call
+write; and the wait for each answer. None is begun once the time is spent.
+Only the connect itself failing, or begun with no time left, is
+`Rejected.Unadmitted`, as nothing was done. Every failure after the socket is
+reached is `Unanswered`, or Codex's own refusal with its code: a refused or
+late upgrade, a late or refused `initialize`, the time spent between the
+handshake's steps or before a request is written, a connection broken, an
+answer that does not come in time (its waiter forgotten; the call may have
+been made). A call
 whose answer outlasts the time is `Unanswered`, its waiter forgotten, and
 the connection is kept: shutting it would make Codex unload every thread it
 holds, putting each session Down, and a socket that answers late is not one
@@ -436,10 +452,12 @@ written there alone.
 How a call ends: Codex answers, the emission's own outcome; Codex refuses with
 a JSON-RPC error, `Un…` with its code and no other number (`Unfollowed.<errno>`
 is the one place where there is no code of Codex's); the socket cannot be
-reached, does not take the upgrade, or is not opened within the time, no
-outcome, `Rejected.Unadmitted`; the connection breaks after the request was
-written, the answer cannot be read, or it does not come within the time, no
-outcome, `Unanswered`.
+reached within the time, no outcome, `Rejected.Unadmitted`, and this alone;
+the socket is reached and does not take the upgrade, does not answer the
+`initialize`, the time is spent mid-handshake or before a request is written,
+the connection breaks after the request was written, the answer cannot be
+read, or it does not come within the time, no outcome, `Unanswered` (or
+Codex's refusal, with its code, where Codex refused).
 
 `Follow` finds the rollout under the transcripts as
 `YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl`, one way: the transcripts
@@ -486,11 +504,9 @@ The shared serving does both sockets. The bare contract is the call on each
 `Failed` string). The public socket's transport bounds are the pair's
 admission; nobody is kept out of it. The meta socket carries `Configure`
 only: `Server` (the socket sessions are started on from now, and the time
-every emission is made within; a time of zero or less is kept, as the
-Notion draws no refusal of it, and reported on standard error, by the Nexus
-and by the configuration tool), `Transcripts`, `Latest` (it replaces the Latest
-of its model's variant and pushes the new one) and `FollowTime` (above zero:
-one of zero or less is `Unconfigured`). Each is answered `Configured` once
+every emission is made within, above zero: one of zero or less is
+`Unconfigured`), `Transcripts`, `Latest` (it replaces the Latest
+of its model's variant and pushes the new one) and `FollowTime` (above zero as well). Each is answered `Configured` once
 the file is written, or `Unconfigured`, with nothing changed, where it cannot
 be. A `Configure.Transcripts` follows again each session Up that no loop
 follows, under the transcripts configured now.

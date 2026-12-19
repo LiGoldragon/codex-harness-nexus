@@ -1,9 +1,9 @@
 # codex-harness-nexus
 
-The Codex Harness Nexus 1.2.6: the Nexus that keeps the sessions of a Codex
+The Codex Harness Nexus 1.2.7: the Nexus that keeps the sessions of a Codex
 app-server, their state read from their rollouts, and the translator that is
 the only part to speak to Codex's socket and to read its transcripts. From
-Notion codex-harness-nexus 1.7.0 and harness-nexus 1.5.0, on the Capsule's
+Notion codex-harness-nexus 1.7.0 and harness-nexus 1.6.0, on the Capsule's
 contract as capsule-nexus 1.6.0 declares it (1.0.0 was drawn whole from 1.1.0
 of the Notion; see UPGRADES.md).
 
@@ -77,13 +77,14 @@ it may take, in milliseconds: every call the emission makes, the connect
 among them, shares that one time, and a call that outlasts it is
 `Unobserved.Unanswered`; its connection is kept, with every thread it holds.
 A time of zero or
-less is kept and reported: it leaves no call any time, so every emission to
-that Server is `Unadmitted` at once. A session kept stays on the socket it
+less is not kept, as a Follow time of zero or less is not: it is
+`Unconfigured`, and what was kept stays. A session kept stays on the socket it
 was started on; the time is the one configured now. The Follow time is how
 long one Follow waits for a session's rollout to grow before it answers
 Quiet. Growth is answered at once, whatever the time, so the time bounds only
 how long a Follow outlasts a session let go, and it is set long. Only a time
-above zero is kept: one of zero or less is `Unconfigured`. A Configure whose file cannot be
+above zero is kept, a Server time as a Follow time: one of zero or less
+is `Unconfigured`. A Configure whose file cannot be
 written is `Unconfigured` too, and nothing changes. A Follow whose rollout is
 not written yet sees it created under any day's directory of the
 transcripts, the newest or an older one.
@@ -141,15 +142,17 @@ and how long a call to it may take, in milliseconds. Then the transcripts
 directory their rollouts are under; the list of Latests, a model at any one of
 its efforts and its id, one for a variant at most (the last written stands);
 and the Follow time, how long a Follow waits for a rollout to grow, in
-milliseconds, above zero: the tool refuses a Follow time of zero or less and
-writes nothing, and the Nexus does not start from a file that holds one.
+milliseconds, above zero. Both times, the Server's and the Follow time, are
+kept only above zero: the tool refuses a file that holds one of zero or less
+and writes nothing, and the Nexus does not start from a file that holds one.
 Every value is given here; none is written in code. The Nexus starts with the
 Latests it holds: a model with none is not launched, `Unlaunchable`.
 
 Before it answers any input, the Nexus asks each socket a session is kept on
 which sessions are loaded, as a List does: a session is Up where Codex lists
 it loaded, Down where it does not; one on a socket that cannot be reached is
-Down, and one on a socket that refuses or answers late is as it was. Then
+Down, where the connect itself fails; one on a socket that is reached and
+refuses or answers late, its handshake or its list, is as it was. Then
 each session's rows after the offset written are read again: a row of a
 rollout writes no file, and the file is written whole only for what cannot
 be read again (a session kept or not, its harness up or down, a reset kept or

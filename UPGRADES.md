@@ -1,5 +1,48 @@
 # Upgrades
 
+## 1.2.7 — a revision: a socket reached but slow stays as it was; a Server time above zero
+
+**Nothing moves together on the wire.** No type, input or output changes, on
+harness-nexus 1.6.0: the contracts, their digests and the Matrix file's format
+are 1.2.6's, and a 1.2.6 peer and a 1.2.7 peer speak the same wire. A Matrix
+file whose Server time is zero or less, which 1.2.6 kept, is refused by 1.2.7
+at the start, as one whose Follow time is. Every member is 1.2.7. The tests
+follow in codex-harness-nexus-tests.
+
+| Greeting | 1.2.6 | 1.2.7 |
+|---|---|---|
+| public socket | `8241496181835172281` | `8241496181835172281` (unchanged) |
+| meta socket | `-9000598215315280011` | `-9000598215315280011` (unchanged) |
+
+- **Only a failed connect is `Unadmitted`.** `Connection::opened` made every
+  failure `Rejected.Unadmitted`: a failed, refused or late upgrade, a deadline
+  spent between its steps, a late or refused `initialize`. `call` and
+  `notify` did the same for a broken connection or a deadline spent before
+  writing, so page 2 of `thread/loaded/list` that found no time was
+  `Unadmitted`. The daemon read each as "nothing loaded", and its sessions went
+  Down. Now `Unadmitted` comes from the connect itself failing (or begun with
+  no time left) alone, where nothing was done; every failure after the socket
+  is reached is `Unanswered`, and a refused `initialize` is Codex's own
+  refusal with its code (`Unlisted` at a list). The daemon is unchanged in
+  what it does with each outcome: a socket whose connect fails is Down, one
+  reached that refuses or gives no answer in time, at the handshake or at any
+  page, leaves its sessions as they were. Its doc comments (lib.rs, the
+  translator module's) state it.
+- **A Server time of zero or less is not kept.** `Configure.Server` with one
+  is reported, answered `Unconfigured`, and keeps what was kept; the Matrix
+  file refuses one on `read` and on `create` (`TimeNotKept`, which replaces
+  `FollowTimeNotKept` and names the time), so the configuration tool refuses
+  to write such a file and a first configuration with one does not start the
+  Nexus; the tool no longer writes one and reports it.
+- **The rule is written once for both times.** `codex_harness::KeptTime`
+  (`Milliseconds`, kept above zero; it was `FollowTime`), `Time` (which time),
+  and `Timed` (the first time of a `Configuration` or a `Set` that is not
+  kept): the Configure, the Matrix file and so the tool and the start all use
+  it.
+- **Pins.** unchanged: capsule-nexus `e2edf14`, message-nexus `2192306`,
+  harness-nexus-library `1baa0d9`, signal `f8483cd`, nexus `7708f8f`,
+  translator `ec49803` and `1c5c8f1`, datom-codec `f95ddde`, protos `e1d7e96`.
+
 ## 1.2.6 — a revision: no staging name written in code
 
 **Nothing moves together on the wire.** No type, input or output changes:
