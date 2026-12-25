@@ -10,7 +10,7 @@ use std::process::Command;
 use rusqlite::{Connection, OpenFlags};
 
 use codex_harness_nexus::emission::{
-    ClaimIdentity_Data, Emittable, FindRollout_Data, IdentityClaim_Data, RolloutFinding_Data,
+    ClaimIdentity_Data, FindRollout_Data, IdentityClaim_Data, RolloutFinding_Data,
     RolloutIdentity_Data, RolloutReading_Data, RolloutReading_Data_Read_Data,
 };
 use codex_harness_nexus::{Diagnosing as _, Watch};
@@ -22,14 +22,14 @@ use signal_codex_harness_nexus::{
 };
 
 use crate::generated::rollout::{Interpretable, RowText};
-use crate::translating::CodexHarnessTranslator;
+use crate::translating::{CodexHarnessTranslator, Emitting};
 
 /// A session's rollout, as Codex records it in its own thread databases,
 /// each opened for reading alone and asked in the order they are set. The
 /// first that holds the thread names its rollout; a session no database
 /// holds, or whose databases cannot be read, is Unfound, and waits for its
 /// rollout to appear in a sessions directory.
-impl Emittable<CodexHarnessTranslator> for FindRollout_Data {
+impl Emitting for FindRollout_Data {
     fn emit(&self, _translator: &CodexHarnessTranslator) -> RolloutFinding_Data {
         self.thread_databases
             .0
@@ -49,12 +49,12 @@ impl Emittable<CodexHarnessTranslator> for FindRollout_Data {
                 .ok()
             })
             .map_or(RolloutFinding_Data::Unfound, |path| {
-                RolloutFinding_Data::Found(FilePath(path))
+                RolloutFinding_Data::FilePath(FilePath(path))
             })
     }
 }
 
-impl Emittable<CodexHarnessTranslator> for ClaimIdentity_Data {
+impl Emitting for ClaimIdentity_Data {
     fn emit(&self, _translator: &CodexHarnessTranslator) -> IdentityClaim_Data {
         let output = match Command::new(&self.identity_producer.0)
             .arg("codex")
@@ -65,13 +65,13 @@ impl Emittable<CodexHarnessTranslator> for ClaimIdentity_Data {
         {
             Ok(output) => output,
             Err(error) => {
-                return IdentityClaim_Data::Unclaimed(IdentityFailure::NotStarted(
+                return IdentityClaim_Data::IdentityFailure(IdentityFailure::NotStarted(
                     error.diagnostic(),
                 ));
             }
         };
         if !output.status.success() {
-            return IdentityClaim_Data::Unclaimed(IdentityFailure::Refused(Refused_Data {
+            return IdentityClaim_Data::IdentityFailure(IdentityFailure::Refused(Refused_Data {
                 exit_status: signal_codex_harness_nexus::ExitStatus(
                     output.status.code().map_or(-1, i64::from),
                 ),
@@ -81,7 +81,7 @@ impl Emittable<CodexHarnessTranslator> for ClaimIdentity_Data {
         let text = match String::from_utf8(output.stdout) {
             Ok(text) => text,
             Err(error) => {
-                return IdentityClaim_Data::Unclaimed(IdentityFailure::UnreadableOutput(
+                return IdentityClaim_Data::IdentityFailure(IdentityFailure::UnreadableOutput(
                     error.diagnostic(),
                 ));
             }
@@ -92,11 +92,11 @@ impl Emittable<CodexHarnessTranslator> for ClaimIdentity_Data {
                 .chars()
                 .all(|character| matches!(character, '0'..='9' | 'a'..='f'))
         {
-            return IdentityClaim_Data::Unclaimed(IdentityFailure::MalformedIdentity(
+            return IdentityClaim_Data::IdentityFailure(IdentityFailure::MalformedIdentity(
                 ProducerOutput(text),
             ));
         }
-        IdentityClaim_Data::Claimed(FlowId(identity.to_owned()))
+        IdentityClaim_Data::FlowId(FlowId(identity.to_owned()))
     }
 }
 
@@ -137,7 +137,7 @@ impl ReadingRows for [u8] {
     }
 }
 
-impl Emittable<CodexHarnessTranslator> for Watch {
+impl Emitting for Watch {
     fn emit(&self, _translator: &CodexHarnessTranslator) -> RolloutReading_Data {
         let unreadable =
             |error: std::io::Error| RolloutReading_Data::Unreadable(error.diagnostic());
@@ -173,7 +173,7 @@ impl Emittable<CodexHarnessTranslator> for Watch {
 }
 
 /// A rollout's first whole row names its session when it is session_meta.
-impl Emittable<CodexHarnessTranslator> for FilePath {
+impl Emitting for FilePath {
     fn emit(&self, _translator: &CodexHarnessTranslator) -> RolloutIdentity_Data {
         let Ok(file) = File::open(&self.0) else {
             return RolloutIdentity_Data::Unidentified;
@@ -193,7 +193,7 @@ impl Emittable<CodexHarnessTranslator> for FilePath {
             .pointer("/payload/id")
             .and_then(serde_json::Value::as_str)
             .map_or(RolloutIdentity_Data::Unidentified, |id| {
-                RolloutIdentity_Data::Identified(SessionId(id.to_owned()))
+                RolloutIdentity_Data::SessionId(SessionId(id.to_owned()))
             })
     }
 }

@@ -1,14 +1,14 @@
 Library
 [ operation:[ Operation Outcome EventBatch ]
   folding:FoldPlan
-  memory:[ SessionRecord StoredHooks ]
+  :crate:[ SessionRecord StoredHooks ]
   :harness:[ SessionId FilePath ]
   :nexus:Unobserved
-  :signal_codex_harness_nexus:[ Hook ReportFailure Changed Diagnostic ]
+  :signal_codex_harness_nexus:[ Hook ReportFailure Changed Diagnostic SubscriberCapacity ]
   :meta_signal_codex_harness_nexus:[ Set Configuration FlowsRoot IdentityProducer
-                                    SessionsDirectories ThreadDatabases Capacity ] ]
+                                    SessionsDirectories ThreadDatabases ] ]
 [ ReadyConfiguration.{ FlowsRoot IdentityProducer SessionsDirectories
-                       ThreadDatabases Capacity }
+                       ThreadDatabases SubscriberCapacity }
   Performed.{ ⟦ Changed ⟧ Option<Unobserved> } ]   ; committed; it went unobserved only where the effect did not need it
 [ Sessional.[ session.[ SessionId ] ]
   Operable.[ operation.[ Operation ] ]
@@ -18,7 +18,7 @@ Library
   Readying.[ ready.[ Option<ReadyConfiguration> ] ]
   NamingPaths.[ paths.[ ⟦ FilePath ⟧ ] ]
   Observing.[ publish.{ [ ⟦ Changed ⟧ ] [] }
-              prepare.[ Result<Capacity ReportFailure> ] ]
+              prepare.[ Result<SubscriberCapacity ReportFailure> ] ]
   Attempting.[ attempt.{ [ Operable ] [ Result<Outcome ReportFailure> ] } ]
   Performing.[ perform.{ [ Operable ] [ Result<Performed ReportFailure> ] } ]
   Waking.[ startup.[ Result<⟦ Operation ⟧ ReportFailure> ]

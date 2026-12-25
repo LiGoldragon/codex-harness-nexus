@@ -10,11 +10,11 @@ Emission
   ReadRollout.Watch
   IdentifyRollout.FilePath
   Install.{ HookClient Hooks CodexHomes CodexExecutable InstalledHomes } ]
-[ RolloutFinding.[ Found.FilePath Unfound ]
-  IdentityClaim.[ Claimed.FlowId Unclaimed.IdentityFailure ]
+[ RolloutFinding.[ FilePath Unfound ]
+  IdentityClaim.[ FlowId IdentityFailure ]
   RolloutReading.[ Read.{ ⟦ Observation ⟧ ByteOffset }
                    Unreadable.Diagnostic ]
-  RolloutIdentity.[ Identified.SessionId Unidentified ]
+  RolloutIdentity.[ SessionId Unidentified ]
   Installing.HomeInstalls ]
 [ HomeInstall.{ HomeInstallation Option<InstalledHome> }   ; a home's outcome, and what it is recorded as after it
   HomeInstalls.⟦ HomeInstall ⟧ ]

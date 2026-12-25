@@ -1,6 +1,6 @@
 [package]
 name = "codex-harness-translator"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -21,6 +21,7 @@ harness.workspace = true
 flow.workspace = true
 signal-codex-harness-nexus.workspace = true
 meta-signal-codex-harness-nexus.workspace = true
+nexus.workspace = true
 shared-translator.workspace = true
 signal.workspace = true
 translator-client.workspace = true

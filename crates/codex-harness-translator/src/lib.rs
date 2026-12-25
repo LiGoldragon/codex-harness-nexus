@@ -17,6 +17,9 @@ mod installing;
 mod rollout;
 mod translating;
 
+pub const DIGEST: signal::ContractDigest =
+    signal::Handshake::composed(generated::rollout::DIGEST, &[generated::hook::DIGEST]);
+
 pub use codex_harness_nexus::CodexHarness;
 pub use generated::hook::*;
 pub use generated::rollout::*;

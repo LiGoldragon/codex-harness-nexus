@@ -141,7 +141,7 @@ impl Laning for Lanes {
                 sessions.to_string_lossy().into_owned(),
             )])),
             meta::Set::ThreadDatabases(meta::ThreadDatabases(vec![])),
-            meta::Set::SubscriberCapacity(meta::Capacity(16)),
+            meta::Set::SubscriberCapacity(signal_codex_harness_nexus::SubscriberCapacity(16)),
         ] {
             let answer = meta::Answerable::answer(&meta::Input::Configure(set.clone()), &nexus);
             assert!(
@@ -225,7 +225,7 @@ fn a_translator_answering_a_rejection_has_rejected_the_emission() {
     );
     let identity = FilePath("/sessions/rollout.jsonl".into()).carried(&translator);
     answering.join().expect("the declining translator");
-    assert_eq!(identity, Err(Unobserved::Rejected(Rejection::Unadmitted)));
+    assert_eq!(identity, Err(Unobserved::Rejection(Rejection::Unadmitted)));
 }
 
 #[test]
@@ -279,7 +279,7 @@ fn a_new_session_whose_identity_claim_went_unobserved_is_refused_unobserved_and_
 fn a_session_start_whose_rollout_lookup_went_unobserved_is_recorded_unlocated_and_answered_with_it()
 {
     let lanes = Lanes::made("unlocated");
-    let claimed = Outcome::IdentityClaim(IdentityClaim_Data::Claimed(FlowId("4c85ce".into())))
+    let claimed = Outcome::IdentityClaim(IdentityClaim_Data::FlowId(FlowId("4c85ce".into())))
         .signalize()
         .expect("the identity claimed");
     // The identity is claimed; the rollout's lookup is left unanswered.

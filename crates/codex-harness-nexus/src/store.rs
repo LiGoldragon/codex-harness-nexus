@@ -5,10 +5,14 @@
 use std::path::Path;
 
 use memory_engine::{
-    Engine, EngineOpen, EngineRecord, FamilyName, QueryPlan, RecordKey, SchemaHash, SchemaVersion,
-    TableDescriptor, TableName, TableReference,
+    Decision, Engine, EngineOpen, EngineRecord, FamilyName, MemoryDefinition, MemoryUpgrades,
+    MemoryVersion, QueryPlan, RecordKey, SchemaHash, SchemaVersion, TableDescriptor, TableName,
+    TableReference, UpgradeFrom, UpgradeOutcome,
 };
-use meta_signal_codex_harness_nexus::{Configuration, HookConfiguration, Hooks, Installations};
+use meta_signal_codex_harness_nexus::{
+    CodexExecutable, CodexHomes, Configuration, HookClient, HookConfiguration, HookName, Hooks,
+    Installations,
+};
 use signal::Following;
 use signal_codex_harness_nexus::{Changed, Diagnostic};
 
@@ -99,8 +103,85 @@ impl Familial for StoredHooks {
         TableDescriptor::new(
             HOOKS,
             FamilyName::new("codex-harness-hooks"),
-            SchemaHash::for_label("codex-harness-hooks-v1"),
+            Self::schema_hash(),
         )
+        .with_predecessor::<StoredTextHooks>()
+    }
+}
+
+impl MemoryDefinition for StoredHooks {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(2)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label("codex-harness-hooks-v2")
+    }
+}
+
+/// The hook row as kept by 0.7.0, before HookName became a closed list.
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug)]
+struct StoredTextHooks {
+    hook_configuration: TextHookConfiguration,
+    installed_homes: InstalledHomes,
+    installations: Installations,
+}
+
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug)]
+struct TextHookConfiguration {
+    hooks: TextHooks,
+    hook_client_option: Option<HookClient>,
+    codex_homes_option: Option<CodexHomes>,
+    codex_executable_option: Option<CodexExecutable>,
+}
+
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug)]
+struct TextHooks(Vec<TextHookName>);
+
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug)]
+struct TextHookName(String);
+
+impl EngineRecord for StoredTextHooks {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(HOOKS_KEY)
+    }
+}
+
+impl MemoryDefinition for StoredTextHooks {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label("codex-harness-hooks-v1")
+    }
+}
+
+impl UpgradeFrom<StoredTextHooks> for StoredHooks {
+    type Refusal = String;
+
+    fn upgrade_from(before: StoredTextHooks) -> Decision<Self, Self::Refusal> {
+        let configuration = before.hook_configuration;
+        let mut names = Vec::with_capacity(configuration.hooks.0.len());
+        for name in configuration.hooks.0 {
+            names.push(match name.0.as_str() {
+                "SessionStart" => HookName::SessionStart,
+                "PermissionRequest" => HookName::PermissionRequest,
+                "PostToolUse" => HookName::PostToolUse,
+                "PostCompact" => HookName::PostCompact,
+                _ => return Decision::Refused(name.0),
+            });
+        }
+        Decision::Ready(Self {
+            hook_configuration: HookConfiguration {
+                hooks: Hooks(names),
+                hook_client_option: configuration.hook_client_option,
+                codex_homes_option: configuration.codex_homes_option,
+                codex_executable_option: configuration.codex_executable_option,
+            },
+            installed_homes: before.installed_homes,
+            installations: before.installations,
+        })
     }
 }
 
@@ -140,9 +221,15 @@ impl Opening for Store {
         let configuration = engine
             .register_table(StoredConfiguration::descriptor())
             .map_err(|error| error.diagnostic())?;
-        let hooks = engine
-            .register_table(StoredHooks::descriptor())
-            .map_err(|error| error.diagnostic())?;
+        let hooks = match engine.upgrade_table::<StoredTextHooks, _>(StoredHooks::descriptor()) {
+            UpgradeOutcome::AlreadyCurrent(table) => table,
+            UpgradeOutcome::Upgraded(receipt) => receipt.table(),
+            failure => {
+                return Err(Diagnostic(format!(
+                    "the hook row could not be upgraded: {failure:?}"
+                )));
+            }
+        };
         Ok(Self {
             engine,
             sessions,
@@ -209,7 +296,7 @@ impl Remembering for Store {
                 identity_producer_option: None,
                 sessions_directories_option: None,
                 thread_databases_option: None,
-                capacity_option: None,
+                subscriber_capacity_option: None,
             }),
             [stored] => Ok(stored.configuration.clone()),
             records => Err(Diagnostic(format!(

@@ -18,7 +18,7 @@ pub struct ReadyConfiguration {
     pub identity_producer: meta_signal_codex_harness_nexus::IdentityProducer,
     pub sessions_directories: meta_signal_codex_harness_nexus::SessionsDirectories,
     pub thread_databases: meta_signal_codex_harness_nexus::ThreadDatabases,
-    pub capacity: meta_signal_codex_harness_nexus::Capacity,
+    pub subscriber_capacity: signal_codex_harness_nexus::SubscriberCapacity,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -44,7 +44,7 @@ pub trait Planned {
 }
 #[rustfmt::skip]
 pub trait Keepable {
-    fn kept(&self) -> super::memory::StoredHooks;
+    fn kept(&self) -> crate::StoredHooks;
 }
 #[rustfmt::skip]
 pub trait Settable {
@@ -64,7 +64,7 @@ pub trait Observing {
     fn prepare(
         &self,
     ) -> core::result::Result<
-        meta_signal_codex_harness_nexus::Capacity,
+        signal_codex_harness_nexus::SubscriberCapacity,
         signal_codex_harness_nexus::ReportFailure,
     >;
 }
@@ -107,13 +107,13 @@ pub trait Remembering {
         &self,
         input: N,
     ) -> core::result::Result<
-        core::option::Option<super::memory::SessionRecord>,
+        core::option::Option<crate::SessionRecord>,
         signal_codex_harness_nexus::Diagnostic,
     >;
     fn recall_all(
         &self,
     ) -> core::result::Result<
-        alloc::vec::Vec<super::memory::SessionRecord>,
+        alloc::vec::Vec<crate::SessionRecord>,
         signal_codex_harness_nexus::Diagnostic,
     >;
     fn commit<N: Planned>(
@@ -139,14 +139,14 @@ pub trait Remembering {
     fn hooks(
         &self,
     ) -> core::result::Result<
-        super::memory::StoredHooks,
+        crate::StoredHooks,
         signal_codex_harness_nexus::Diagnostic,
     >;
     fn keep_hooks<N: Keepable>(
         &self,
         input: N,
     ) -> core::result::Result<
-        super::memory::StoredHooks,
+        crate::StoredHooks,
         signal_codex_harness_nexus::Diagnostic,
     >;
 }
@@ -175,7 +175,7 @@ const _: () = {
 #[rustfmt::skip]
 const _: () = {
     fn assert_storedhooks_keepable<T: Keepable>() {}
-    let _ = assert_storedhooks_keepable::<super::memory::StoredHooks>;
+    let _ = assert_storedhooks_keepable::<crate::StoredHooks>;
 };
 #[rustfmt::skip]
 const _: () = {
@@ -191,3 +191,15 @@ const _: () = {
         meta_signal_codex_harness_nexus::Configuration,
     >;
 };
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-6581025265058690298i64),
+    &[
+        super::operation::DIGEST,
+        super::folding::DIGEST,
+        ::harness::DIGEST,
+        ::nexus::DIGEST,
+        ::signal_codex_harness_nexus::DIGEST,
+        ::meta_signal_codex_harness_nexus::DIGEST,
+    ],
+);

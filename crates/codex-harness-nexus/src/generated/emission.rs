@@ -40,14 +40,36 @@ pub struct FindRollout_Data {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct FlowsRoot(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for FlowsRoot {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct IdentityProducer(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for IdentityProducer {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -92,7 +114,7 @@ pub enum Emission {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum RolloutFinding_Data {
-    Found(harness::FilePath),
+    FilePath(harness::FilePath),
     Unfound,
 }
 #[rustfmt::skip]
@@ -102,8 +124,8 @@ pub enum RolloutFinding_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum IdentityClaim_Data {
-    Claimed(flow::FlowId),
-    Unclaimed(signal_codex_harness_nexus::IdentityFailure),
+    FlowId(flow::FlowId),
+    IdentityFailure(signal_codex_harness_nexus::IdentityFailure),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -132,7 +154,7 @@ pub enum RolloutReading_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum RolloutIdentity_Data {
-    Identified(harness::SessionId),
+    SessionId(harness::SessionId),
     Unidentified,
 }
 #[rustfmt::skip]
@@ -151,10 +173,6 @@ pub enum Outcome {
 #[rustfmt::skip]
 pub trait Emitted {
     type Outcome;
-}
-#[rustfmt::skip]
-pub trait Emittable<Translator>: Emitted {
-    fn emit(&self, translator: &Translator) -> Self::Outcome;
 }
 #[rustfmt::skip]
 impl Emitted for FindRollout_Data {

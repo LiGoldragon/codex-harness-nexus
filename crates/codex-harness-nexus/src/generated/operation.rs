@@ -17,7 +17,7 @@ pub struct EventBatch {
     pub session_id: harness::SessionId,
     pub flow_id: flow::FlowId,
     pub observation_vector: alloc::vec::Vec<signal_codex_harness_nexus::Observation>,
-    pub rollout_option: core::option::Option<super::memory::Rollout>,
+    pub rollout_option: core::option::Option<crate::Rollout>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -27,7 +27,7 @@ pub struct EventBatch {
 )]
 pub enum Operation {
     Reporting(signal_codex_harness_nexus::Hook),
-    Reading(super::memory::Watch),
+    Reading(crate::Watch),
     Discovering(harness::FilePath),
 }
 #[rustfmt::skip]
@@ -52,3 +52,13 @@ pub enum Outcome {
     Discovered(core::option::Option<EventBatch>),
     ReportedUnobserved(ReportedUnobserved_Data),
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(6168446761055229241i64),
+    &[
+        ::signal_codex_harness_nexus::DIGEST,
+        ::harness::DIGEST,
+        ::flow::DIGEST,
+        ::nexus::DIGEST,
+    ],
+);

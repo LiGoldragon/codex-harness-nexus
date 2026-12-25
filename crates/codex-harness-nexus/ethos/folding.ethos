@@ -1,6 +1,6 @@
 Library
 [ operation:EventBatch
-  memory:[ SessionRecord MalformedRecord Rollout ]
+  :crate:[ SessionRecord MalformedRecord Rollout ]
   :signal_codex_harness_nexus:[ Changed FoldRefusal ] ]
 [ SessionChange.[ Registered.SessionRecord Updated.SessionRecord ]
   FoldPlan.{ SessionChange ⟦ MalformedRecord ⟧ ⟦ Changed ⟧ } ]

@@ -446,7 +446,7 @@ impl<Translator> Waking for HarnessNexus<Translator> {
             .map_err(Diagnostic::report_failure)?
             .into_iter()
             .filter_map(|record| match record.rollout {
-                Rollout::Watched(watch) => Some(Operation::Reading(watch)),
+                Rollout::Watch(watch) => Some(Operation::Reading(watch)),
                 Rollout::Pending(path) if Path::new(&path.0).exists() => {
                     Some(Operation::Discovering(path))
                 }
@@ -467,7 +467,7 @@ impl<Translator> Waking for HarnessNexus<Translator> {
             let operation = records
                 .iter()
                 .find_map(|record| match &record.rollout {
-                    Rollout::Watched(watch) if watch.file_path == path => {
+                    Rollout::Watch(watch) if watch.file_path == path => {
                         Some(Operation::Reading(watch.clone()))
                     }
                     _ => None,

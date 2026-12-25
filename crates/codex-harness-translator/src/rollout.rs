@@ -7,9 +7,9 @@ impl Observable for Row {
     fn events(&self) -> Vec<Event> {
         match self {
             Row::TaskStarted => vec![Event::PromptSubmitted],
-            Row::TokenCount(Some(tokens)) => vec![Event::ContextSize(*tokens)],
+            Row::TokenCount(Some(tokens)) => vec![Event::Tokens(*tokens)],
             Row::TaskComplete(Some(response)) => {
-                vec![Event::Responded(response.clone()), Event::TurnEnded]
+                vec![Event::Response(response.clone()), Event::TurnEnded]
             }
             Row::TaskComplete(None) => vec![Event::TurnEnded],
             Row::TurnAborted => vec![Event::Interrupted],

@@ -5,7 +5,7 @@ Matrix
   :meta_signal_codex_harness_nexus:[ Configuration HookConfiguration HookClient
                                     CodexHomes Installations ] ]
 [ Watch.{ FlowId FilePath ByteOffset }
-  Rollout.[ Watched.Watch Pending.FilePath Unlocated ]
+  Rollout.[ Watch Pending.FilePath Unlocated ]
   SessionRecord.{ SessionId Observed Rollout }
   MalformedRecord.{ FlowId ByteOffset ParseFailure }
   StoredConfiguration.{ Configuration }

@@ -1,5 +1,17 @@
 # Upgrades
 
+## 0.8.0 — for the Flow turnover
+
+Deploy the ordinary and meta clients, Nexus and translator together with the new
+Flow. They share its `FlowId`; both Codex Harness greetings change. Harness
+events and state use the names in their shared types, and rollout payloads keep
+their positions. Use the bare Datom spelling where a string needs no quotes.
+
+On open, the hooks family changes from text names to the four typed hook names.
+Its other fields, the sessions and the saved subscriber capacity remain. The
+four already named hook settings are unchanged in meaning. Keep the closed old
+store before open so the previous generation can be restored with its bytes.
+
 ## 0.7.0
 
 The Nexus installs Codex's hooks itself (guuc 253, p1j5). This is a subversion: the store gains a family.

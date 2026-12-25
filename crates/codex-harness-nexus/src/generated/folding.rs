@@ -14,8 +14,8 @@ extern crate alloc;
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum SessionChange {
-    Registered(super::memory::SessionRecord),
-    Updated(super::memory::SessionRecord),
+    Registered(crate::SessionRecord),
+    Updated(crate::SessionRecord),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -25,14 +25,14 @@ pub enum SessionChange {
 )]
 pub struct FoldPlan {
     pub session_change: SessionChange,
-    pub malformed_record_vector: alloc::vec::Vec<super::memory::MalformedRecord>,
+    pub malformed_record_vector: alloc::vec::Vec<crate::MalformedRecord>,
     pub changed_vector: alloc::vec::Vec<signal_codex_harness_nexus::Changed>,
 }
 #[rustfmt::skip]
 pub trait Folding {
     fn fold(
         &self,
-        input: core::option::Option<super::memory::SessionRecord>,
+        input: core::option::Option<crate::SessionRecord>,
     ) -> core::result::Result<FoldPlan, signal_codex_harness_nexus::FoldRefusal>;
 }
 #[rustfmt::skip]
@@ -40,3 +40,8 @@ const _: () = {
     fn assert_eventbatch_folding<T: Folding>() {}
     let _ = assert_eventbatch_folding::<super::operation::EventBatch>;
 };
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-6203288481372246910i64),
+    &[super::operation::DIGEST, ::signal_codex_harness_nexus::DIGEST],
+);

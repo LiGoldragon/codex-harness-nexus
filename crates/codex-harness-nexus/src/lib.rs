@@ -21,6 +21,11 @@ mod store;
 mod views;
 mod watching;
 
+pub const DIGEST: signal::ContractDigest = signal::Handshake::composed(
+    generated::folding::DIGEST,
+    &[generated::operation::DIGEST, generated::runtime::DIGEST],
+);
+
 pub use carried::Carried;
 pub use diagnosing::Diagnosing;
 pub use generated::emission;

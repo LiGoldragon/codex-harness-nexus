@@ -56,7 +56,7 @@ impl Readying for Configuration {
             identity_producer: self.identity_producer_option.clone()?,
             sessions_directories: self.sessions_directories_option.clone()?,
             thread_databases: self.thread_databases_option.clone()?,
-            capacity: self.capacity_option?,
+            subscriber_capacity: self.subscriber_capacity_option?,
         })
     }
 }
@@ -174,9 +174,9 @@ where
                     // emission that goes unobserved here records nothing.
                     .map_err(ReportFailure::Unobserved)?
                     {
-                        IdentityClaim_Data::Claimed(flow_id) => flow_id,
-                        IdentityClaim_Data::Unclaimed(failure) => {
-                            return Err(ReportFailure::Unidentified(failure));
+                        IdentityClaim_Data::FlowId(flow_id) => flow_id,
+                        IdentityClaim_Data::IdentityFailure(failure) => {
+                            return Err(ReportFailure::IdentityFailure(failure));
                         }
                     },
                     (None, _) => return Err(ReportFailure::Unregistered(session)),
@@ -186,7 +186,7 @@ where
                     (
                         _,
                         Some(SessionRecord {
-                            rollout: Rollout::Watched(_),
+                            rollout: Rollout::Watch(_),
                             ..
                         }),
                     ) => (None, None),
@@ -198,7 +198,7 @@ where
                         })
                         .carried(&self.translator)
                         {
-                            Ok(RolloutFinding_Data::Found(path)) => {
+                            Ok(RolloutFinding_Data::FilePath(path)) => {
                                 (Some(Rollout::Pending(path)), None)
                             }
                             Ok(RolloutFinding_Data::Unfound) => (Some(Rollout::Unlocated), None),
@@ -242,15 +242,15 @@ where
                         session_id: record.session_id,
                         flow_id: watch.flow_id.clone(),
                         observation_vector: read.observation_vector,
-                        rollout_option: Some(Rollout::Watched(Watch {
+                        rollout_option: Some(Rollout::Watch(Watch {
                             flow_id: watch.flow_id,
                             file_path: watch.file_path,
                             byte_offset: read.byte_offset,
                         })),
                     })),
-                    RolloutReading_Data::Unreadable(diagnostic) => Err(ReportFailure::Unreadable(
-                        RolloutFailure::Unread(diagnostic),
-                    )),
+                    RolloutReading_Data::Unreadable(diagnostic) => Err(
+                        ReportFailure::RolloutFailure(RolloutFailure::Unread(diagnostic)),
+                    ),
                 }
             }
             Operation::Discovering(path) => {
@@ -263,7 +263,7 @@ where
                         session_id: record.session_id,
                         flow_id: record.observed.flow_id.clone(),
                         observation_vector: vec![],
-                        rollout_option: Some(Rollout::Watched(Watch {
+                        rollout_option: Some(Rollout::Watch(Watch {
                             flow_id: record.observed.flow_id,
                             file_path: path.clone(),
                             byte_offset: signal_codex_harness_nexus::ByteOffset(0),
@@ -283,7 +283,7 @@ where
                     .carried(&self.translator)
                     .map_err(ReportFailure::Unobserved)?
                 {
-                    RolloutIdentity_Data::Identified(session) => Ok(records
+                    RolloutIdentity_Data::SessionId(session) => Ok(records
                         .into_iter()
                         .find(|record| {
                             record.session_id == session && record.rollout == Rollout::Unlocated
@@ -304,7 +304,7 @@ pub trait ReportFailing {
 /// The Memory's own text, of a read or a commit it could not make.
 impl ReportFailing for Diagnostic {
     fn report_failure(self) -> ReportFailure {
-        ReportFailure::Unrecorded(MemoryFault::EngineFailed(self))
+        ReportFailure::MemoryFault(MemoryFault::EngineFailed(self))
     }
 }
 
@@ -314,7 +314,7 @@ impl ReportFailing for FoldRefusal {
     fn report_failure(self) -> ReportFailure {
         match self {
             FoldRefusal::Unregistered(session) => ReportFailure::Unregistered(session),
-            refusal => ReportFailure::FoldRefused(refusal),
+            refusal => ReportFailure::FoldRefusal(refusal),
         }
     }
 }
@@ -337,7 +337,7 @@ where
                 }
                 Outcome::Discovered(Some(batch)) => {
                     let attached = match &batch.rollout_option {
-                        Some(Rollout::Watched(watch)) => Some(watch.clone()),
+                        Some(Rollout::Watch(watch)) => Some(watch.clone()),
                         _ => None,
                     };
                     (batch, attached, None)
@@ -400,12 +400,12 @@ impl<Translator> Observing for HarnessNexus<Translator> {
 
     /// Called under the serial lock, so no commit falls between the
     /// snapshot and the publisher made from it.
-    fn prepare(&self) -> Result<meta_signal_codex_harness_nexus::Capacity, ReportFailure> {
+    fn prepare(&self) -> Result<signal_codex_harness_nexus::SubscriberCapacity, ReportFailure> {
         let capacity = self
             .store
             .configuration()
             .map_err(Diagnostic::report_failure)?
-            .capacity_option
+            .subscriber_capacity_option
             .ok_or(ReportFailure::Unconfigured)?;
         let mut publisher = self.observations.locked();
         if publisher.is_none() {
@@ -570,11 +570,12 @@ where
                 meta_signal_codex_harness_nexus::Diagnostic(diagnostic.0),
             ))
         })?;
-        let capacity = configuration
-            .capacity_option
-            .ok_or(MetaOutput::ConfigureRefused(
-                ConfigurationRefusal::CapacityUnset,
-            ))?;
+        let capacity =
+            configuration
+                .subscriber_capacity_option
+                .ok_or(MetaOutput::ConfigureRefused(
+                    ConfigurationRefusal::CapacityUnset,
+                ))?;
         let hooks = self.store.hooks().map_err(|diagnostic| {
             MetaOutput::ConfigureRefused(ConfigurationRefusal::Unrecorded(
                 meta_signal_codex_harness_nexus::Diagnostic(diagnostic.0),

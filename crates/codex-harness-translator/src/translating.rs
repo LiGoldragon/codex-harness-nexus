@@ -4,8 +4,9 @@
 //! the shared serving's, from the bootstrap.
 
 use codex_harness_nexus::CodexHarness;
-use codex_harness_nexus::emission::{Emission, Emittable as _, Outcome};
+use codex_harness_nexus::emission::{Emission, Emitted, Outcome};
 use meta_signal_codex_harness_nexus as meta;
+use nexus::Unobserved;
 use shared_translator::Caller;
 use signal_codex_harness_nexus::{Input, Output};
 use translator_serving::{
@@ -16,6 +17,11 @@ use translator_serving::{
 /// The Codex Harness Nexus's translator process: it speaks text for the
 /// Nexus, and carries every emission of the Nexus into the world.
 pub struct CodexHarnessTranslator;
+
+/// Carries a typed emission into the translator's world.
+pub(crate) trait Emitting: Emitted {
+    fn emit(&self, translator: &CodexHarnessTranslator) -> Self::Outcome;
+}
 
 /// The translator a bootstrap starts: ready at once, holding nothing; the
 /// bootstrap's text limits are read by the shared serving alone.
@@ -72,13 +78,13 @@ impl EmissionAnswering for CodexHarnessTranslator {
     type Emission = Emission;
     type Outcome = Outcome;
 
-    fn emitted(&self, emission: Emission) -> Outcome {
-        match emission {
+    fn emitted(&self, emission: Emission) -> Result<Outcome, Unobserved> {
+        Ok(match emission {
             Emission::FindRollout(finding) => Outcome::RolloutFinding(finding.emit(self)),
             Emission::ClaimIdentity(claim) => Outcome::IdentityClaim(claim.emit(self)),
             Emission::ReadRollout(watch) => Outcome::RolloutReading(watch.emit(self)),
             Emission::IdentifyRollout(path) => Outcome::RolloutIdentity(path.emit(self)),
             Emission::Install(install) => Outcome::Installing(install.emit(self)),
-        }
+        })
     }
 }

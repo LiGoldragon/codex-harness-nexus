@@ -45,7 +45,7 @@ impl Folding for EventBatch {
             }));
         }
         if let Some(rollout) = &self.rollout_option {
-            if let Rollout::Watched(watch) = rollout {
+            if let Rollout::Watch(watch) = rollout {
                 if watch.flow_id != self.flow_id {
                     return Err(FoldRefusal::WatchIdentityMismatch(
                         WatchIdentityMismatch_Data {
@@ -57,7 +57,7 @@ impl Folding for EventBatch {
                 if watch.byte_offset.0 < 0 {
                     return Err(FoldRefusal::InvalidOffset(watch.byte_offset));
                 }
-                if let Rollout::Watched(previous) = &record.rollout
+                if let Rollout::Watch(previous) = &record.rollout
                     && previous.file_path == watch.file_path
                     && watch.byte_offset.0 < previous.byte_offset.0
                 {
@@ -77,7 +77,7 @@ impl Folding for EventBatch {
                     if matches!(event, Event::TurnEnded)
                         && matches!(
                             record.observed.state,
-                            State::Flowing(Flow::Rested | Flow::Waiting)
+                            State::Flow(Flow::Rested | Flow::Waiting)
                         )
                     {
                         continue;

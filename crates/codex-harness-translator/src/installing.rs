@@ -15,18 +15,18 @@ use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use codex_harness_nexus::emission::{Emittable, HomeInstall, HomeInstalls, Install_Data};
+use codex_harness_nexus::emission::{HomeInstall, HomeInstalls, Install_Data};
 use codex_harness_nexus::{InstalledHome, Reaching as _, TrustKey, TrustKeys};
 use harness::FilePath;
 use meta_signal_codex_harness_nexus::{
-    CodexExecutable, Diagnostic, HomeInstallation, Installation,
+    CodexExecutable, Diagnostic, HomeInstallation, HookName, Installation,
 };
 use serde_json::{Map, Value, json};
 
-use crate::translating::CodexHarnessTranslator;
+use crate::translating::{CodexHarnessTranslator, Emitting};
 
 /// Each home the Install reaches, merged and trusted in turn.
-impl Emittable<CodexHarnessTranslator> for Install_Data {
+impl Emitting for Install_Data {
     fn emit(&self, _translator: &CodexHarnessTranslator) -> HomeInstalls {
         HomeInstalls(
             self.homes()
@@ -62,7 +62,7 @@ impl HomeInstalling for Install_Data {
 
     fn wanted(&self, home: &FilePath) -> Vec<&str> {
         if self.codex_homes.0.contains(home) {
-            self.hooks.0.iter().map(|hook| hook.0.as_str()).collect()
+            self.hooks.0.iter().map(codex_event).collect()
         } else {
             vec![]
         }
@@ -129,6 +129,15 @@ impl HomeInstalling for Install_Data {
             },
             installed_home_option,
         }
+    }
+}
+
+fn codex_event(hook: &HookName) -> &'static str {
+    match hook {
+        HookName::SessionStart => "SessionStart",
+        HookName::PermissionRequest => "PermissionRequest",
+        HookName::PostToolUse => "PostToolUse",
+        HookName::PostCompact => "PostCompact",
     }
 }
 

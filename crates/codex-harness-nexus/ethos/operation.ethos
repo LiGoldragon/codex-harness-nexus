@@ -1,7 +1,7 @@
 Library
 [ :signal_codex_harness_nexus:[ Hook Observation ]
   :harness:[ SessionId FilePath ]
-  memory:[ Watch Rollout ]
+  :crate:[ Watch Rollout ]
   :flow:FlowId
   :nexus:Unobserved ]
 [ EventBatch.{ SessionId FlowId ⟦ Observation ⟧ Option<Rollout> }
