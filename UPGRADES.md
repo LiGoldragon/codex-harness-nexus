@@ -5,12 +5,21 @@
 Deploy the ordinary and meta clients, Nexus and translator together with the new
 Flow. They share its `FlowId`; both Codex Harness greetings change. Harness
 events and state use the names in their shared types, and rollout payloads keep
-their positions. Use the bare Datom spelling where a string needs no quotes.
+their positions. A string that can stand bare is refused in guillemets.
+Update CriomOS-home's `codex-harness-nexus.nix` with this pin: write the pair's
+Place, FlowsRoot, IdentityProducer, SessionsDirectories and ThreadDatabases in
+the required spelling, and replace the `codex-harness-pair-070` unit with the
+new release's unit.
 
 On open, the hooks family changes from text names to the four typed hook names.
 Its other fields, the sessions and the saved subscriber capacity remain. The
-four already named hook settings are unchanged in meaning. Keep the closed old
-store before open so the previous generation can be restored with its bytes.
+four already named hook settings are unchanged in meaning. A kept hook name
+outside the four prevents the new store from opening; remove it using 0.7.0
+first. The live store has no such names. Keep the closed old store before open
+so the previous generation can be restored with its bytes.
+
+The launcher now exits successfully on SIGTERM. A kill from elsewhere no
+longer triggers `Restart=on-failure`.
 
 ## 0.7.0
 
