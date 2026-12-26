@@ -1125,8 +1125,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/harness-nexus-library";
-          rev = "bf8575a88d862e029f096932eb7de8626d0d4360";
-          sha256 = "1cj9kjkkaw8jjj0mq16v3n5ah6i9nhpx5npc26vwwp9hg0d4pjhy";
+          rev = "032f12a21999837a71e0958435b4acdd0480edbb";
+          sha256 = "0ma6r2xvgh86i1gx3s0x3rlp5bxqs8m8r1js08ll4k5jz205yiw8";
         };
         libName = "harness";
         dependencies = [
@@ -1604,8 +1604,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-codex-harness-nexus";
-          rev = "93a3fdaea84e17f3305aa555673d4294cd23f030";
-          sha256 = "1ji4nyfw7rbrrdnms92pfkmd8gyd7d6d79hgp2aamhwqfajjlqcq";
+          rev = "51a9eef032ce77631ab8d50fa8920ad8fff81233";
+          sha256 = "1lh87kyhswg13fj0zx1qday64dmvzly0c9jk1n8pkrgwq0g36f2w";
         };
         libName = "meta_signal_codex_harness_nexus";
         dependencies = [
@@ -2927,8 +2927,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-codex-harness-nexus";
-          rev = "b27cd68639145ff17714f8b34b881d6cde8f6a78";
-          sha256 = "0hlgihc3avfq7hlxgnjv560s9w3xyp5xhlycfwly24ixiavc3smq";
+          rev = "e3f11b8b6f0ef23b2f3d1f6be87e59904c82441b";
+          sha256 = "0x4yanmf004g5ay5dzpl1v399wim0sgi3jzlg7cnhv88fl2p3ndx";
         };
         libName = "signal_codex_harness_nexus";
         dependencies = [
@@ -2983,8 +2983,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "12e7cd0e5730884ee99b182d15523493258e6a6c";
-          sha256 = "13lfqz259vy6khi7rxy8b4ypzd2b1n5vpxzy77qg2jzk92vng6l7";
+          rev = "9b08fb6c0f2539988a5cd83507d1cbc8a1c5d506";
+          sha256 = "1lqk7gqkgmxxb73xv9yx00g49sl0n2yn3xxy61lk5ysrs0brh8vy";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -3015,6 +3015,11 @@ rec {
             name = "signal";
             packageId = "signal";
           }
+          {
+            name = "translator-contract";
+            packageId = "translator-contract";
+            usesDefaultFeatures = false;
+          }
         ];
         buildDependencies = [
           {
@@ -3023,8 +3028,8 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "nexus/datom" ];
-          "translating" = [ "dep:translator-contract" "dep:shared-translator" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "nexus/datom" "translator-contract/datom" ];
+          "translating" = [ "dep:shared-translator" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
@@ -3035,8 +3040,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/flow";
-          rev = "9388bee0b4abdd8c7c065c05c3115295071ff6a5";
-          sha256 = "0vvs3fcddvkglk9896x8w6fqsfffgzaazj9pwn4iq94q6d7dlsrz";
+          rev = "48944f961f1b86a431124c78fe308f2459540f24";
+          sha256 = "0v2c7fqnhc23w10by7wb0dsd8q09hhkbikwpi8s6jr82h5m35ww8";
         };
         libName = "signal_flow";
         dependencies = [

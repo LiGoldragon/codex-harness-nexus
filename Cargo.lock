@@ -322,7 +322,7 @@ dependencies = [
 [[package]]
 name = "harness-nexus-library"
 version = "1.2.0"
-source = "git+https://github.com/LiGoldragon/harness-nexus-library?rev=bf8575a88d862e029f096932eb7de8626d0d4360#bf8575a88d862e029f096932eb7de8626d0d4360"
+source = "git+https://github.com/LiGoldragon/harness-nexus-library?rev=032f12a21999837a71e0958435b4acdd0480edbb#032f12a21999837a71e0958435b4acdd0480edbb"
 dependencies = [
  "datom-codec",
  "protos",
@@ -491,7 +491,7 @@ dependencies = [
 [[package]]
 name = "meta-signal-codex-harness-nexus"
 version = "0.8.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-codex-harness-nexus?rev=93a3fdaea84e17f3305aa555673d4294cd23f030#93a3fdaea84e17f3305aa555673d4294cd23f030"
+source = "git+https://github.com/LiGoldragon/meta-signal-codex-harness-nexus?rev=51a9eef032ce77631ab8d50fa8920ad8fff81233#51a9eef032ce77631ab8d50fa8920ad8fff81233"
 dependencies = [
  "datom-codec",
  "harness-nexus-library",
@@ -862,7 +862,7 @@ dependencies = [
 [[package]]
 name = "signal-codex-harness-nexus"
 version = "0.9.0"
-source = "git+https://github.com/LiGoldragon/signal-codex-harness-nexus?rev=b27cd68639145ff17714f8b34b881d6cde8f6a78#b27cd68639145ff17714f8b34b881d6cde8f6a78"
+source = "git+https://github.com/LiGoldragon/signal-codex-harness-nexus?rev=e3f11b8b6f0ef23b2f3d1f6be87e59904c82441b#e3f11b8b6f0ef23b2f3d1f6be87e59904c82441b"
 dependencies = [
  "datom-codec",
  "harness-nexus-library",
@@ -876,7 +876,7 @@ dependencies = [
 [[package]]
 name = "signal-curriculum-nexus"
 version = "0.22.0"
-source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=12e7cd0e5730884ee99b182d15523493258e6a6c#12e7cd0e5730884ee99b182d15523493258e6a6c"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=9b08fb6c0f2539988a5cd83507d1cbc8a1c5d506#9b08fb6c0f2539988a5cd83507d1cbc8a1c5d506"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -884,12 +884,13 @@ dependencies = [
  "protos",
  "rkyv",
  "signal",
+ "translator-contract",
 ]
 
 [[package]]
 name = "signal-flow"
 version = "1.5.0"
-source = "git+https://github.com/LiGoldragon/flow?rev=9388bee0b4abdd8c7c065c05c3115295071ff6a5#9388bee0b4abdd8c7c065c05c3115295071ff6a5"
+source = "git+https://github.com/LiGoldragon/flow?rev=48944f961f1b86a431124c78fe308f2459540f24#48944f961f1b86a431124c78fe308f2459540f24"
 dependencies = [
  "datom-codec",
  "nexus",
