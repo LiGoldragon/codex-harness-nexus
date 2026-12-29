@@ -1,5 +1,33 @@
 # Upgrades
 
+## 0.8.1 — the Codex Harness pair on Flow 1.10.5
+
+Build and switch the Nexus, translator, public, meta and hook clients as
+one set. The ordinary and meta greetings change; a new client must not
+be paired with the running 0.7.0 service or with the staged 0.8.0
+service. Match the library and both contracts to Flow 1.10.5
+(`af54f9b`). Ordinary contract 0.9.0 removed its public source-text
+`ETHOS` constant and stopped deriving the `Contracted` digest from that
+text. `Input` still implements `Contracted` by projecting the generated
+namespace `DIGEST`. The `FlowId` in identity, watch and fold records
+remains a string newtype. The 0.8 store format and its 0.7 migration,
+translator packages, and package entry points are unchanged.
+
+For a future cut, keep an untouched copy of the **closed** 0.7 store
+for rollback. `HookName` changes from an arbitrary word to four choices:
+SessionStart, PermissionRequest, PostToolUse and PostCompact. Before
+opening a working copy, use 0.7 to remove saved names outside that list.
+The new launcher exits nonzero on an unsupported saved name and logs
+the refused name. A refused open can already change the working store
+bytes and create the place-lock file, leaving translator socket entries.
+Roll back from the untouched closed copy, not the attempted store.
+Keep the five pair settings together
+(FlowsRoot, IdentityProducer, SessionsDirectories, ThreadDatabases and
+SubscriberCapacity). Supply Place separately as the launch argument.
+Write the Datom values in the required spelling:
+a word that can stand bare must stand bare. Proof of a new pair on
+copied stores is not an instruction to switch either running service.
+
 ## 0.8.0 — for the Flow turnover
 
 Deploy the ordinary and meta clients, Nexus and translator together with the new
