@@ -1,9 +1,9 @@
 {
   description = "The Codex Harness Nexus: what each Codex session is doing, told by subscription.";
   inputs.base.url = "github:LiGoldragon/build-base";
-  inputs.ethos.url = "github:LiGoldragon/ethos-zero/75fa8a10689914efbead641e12c85e787e719a79";
+  inputs.logos.url = "github:LiGoldragon/logos-zero/750804a0b434367d558c5fd5ab0a198effc6ccd2";
   outputs =
-    { self, base, ethos }:
+    { self, base, logos }:
     let
       lib = base.inputs.nixpkgs.lib;
       cargoNix = ./Cargo.nix;
@@ -87,20 +87,20 @@
               touch "$out"
             '';
             generated = pkgs.runCommand "codex-harness-nexus-generated" {
-              nativeBuildInputs = [ ethos.packages.${pkgs.stdenv.hostPlatform.system}.ethos-zero ];
+              nativeBuildInputs = [ logos.packages.${pkgs.stdenv.hostPlatform.system}.logos-zero ];
             } ''
               # The generator reads its limits from its configuration.
               mkdir -p "$PWD/configuration/nexus"
-              echo '{ 4096 4096 4096 }' > "$PWD/configuration/nexus/ethos-zero.datom"
+              echo '{ 4096 4096 4096 }' > "$PWD/configuration/nexus/logos-zero.datom"
               export XDG_CONFIG_HOME="$PWD/configuration"
-              core=${./crates/codex-harness-nexus/ethos}
-              ethos-zero "Generate.{ [ $core/emission.ethos $core/folding.ethos $core/memory.ethos $core/operation.ethos $core/runtime.ethos ] $PWD/generated }"
+              core=${./crates/codex-harness-nexus/logos}
+              logos-zero "Generate.{ [ $core/emission.logos $core/folding.logos $core/memory.logos $core/operation.logos $core/runtime.logos ] $PWD/generated }"
               for file in emission folding memory operation runtime; do
                 diff -u ${./crates/codex-harness-nexus/src/generated}/$file.rs generated/$file.rs
               done
-              ethos-zero "Generate.{ [ ${./crates/codex-harness-translator/ethos}/rollout.ethos ] $PWD/generated }"
+              logos-zero "Generate.{ [ ${./crates/codex-harness-translator/logos}/rollout.logos ] $PWD/generated }"
               diff -u ${./crates/codex-harness-translator/src/generated}/rollout.rs generated/rollout.rs
-              ethos-zero "Generate.{ [ ${./crates/codex-harness-translator/ethos}/hook.ethos ] $PWD/generated }"
+              logos-zero "Generate.{ [ ${./crates/codex-harness-translator/logos}/hook.logos ] $PWD/generated }"
               diff -u ${./crates/codex-harness-translator/src/generated}/hook.rs generated/hook.rs
               touch "$out"
             '';

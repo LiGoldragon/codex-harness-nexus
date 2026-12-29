@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.8.2 — Logos Zero 55
+
+The declarations and their generator are named Logos. The generated
+Rust public API, greetings and 0.8 store format are unchanged from
+0.8.1. No peer needs to move for the rename itself; for a cut from 0.7,
+use the coordinated upgrade and sealed-copy rollback procedure below.
+
 ## 0.8.1 — the Codex Harness pair on Flow 1.10.5
 
 Build and switch the Nexus, translator, public, meta and hook clients as
